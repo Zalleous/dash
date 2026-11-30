@@ -1,4 +1,3 @@
-import { get } from 'node:https';
 import { cached, env, json, service, TIMEOUT } from '#lib/server/http.ts';
 
 type Guest = { id: number; name: string; type: string; status: string; cpu: number; mem: number };
@@ -68,19 +67,23 @@ export const truenas = () =>
 	cached('truenas', 60_000, async () => {
 		const [url, key] = env('TRUENAS_URL', 'TRUENAS_KEY');
 		if (!url.startsWith('https://')) throw new Error('TRUENAS_URL must be https (TrueNAS revokes keys used over http)');
-		/* The name check is off (self-signed, CN=localhost). The cert is still checked against the trusted CAs plus the
-		   NODE_EXTRA_CA_CERTS bundle: that is trust, not pinning, so any cert a trusted CA signed passes.
-		   ponytail: no pinning; check the cert's fingerprint in checkServerIdentity if that matters. */
-		const body = await new Promise<string>((ok, fail) => {
-			const req = get(`${url}/api/v2.0/pool`, { headers: { Authorization: `Bearer ${key}` }, checkServerIdentity: () => undefined, timeout: TIMEOUT }, (res) => {
-				let text = '';
-				res.on('data', (c) => (text += c));
-				res.on('end', () => (res.statusCode === 200 ? ok(text) : fail(new Error(`truenas: HTTP ${res.statusCode}`))));
-			});
-			req.on('timeout', () => req.destroy(new Error('truenas: timeout')));
-			req.on('error', fail);
+		/* TrueNAS's JSON-RPC 2.0 API over a websocket (TrueNAS 25.04 and later; the REST API goes in TrueNAS 26): log in
+		   with the key, query the pools, close. The cert is checked in full, so a private CA goes in NODE_EXTRA_CA_CERTS. */
+		const pools: any[] = await new Promise((ok, fail) => {
+			const ws = new WebSocket(`${url.replace('https', 'wss')}/api/current`);
+			const done = (err: Error | null, value?: any) => (clearTimeout(timer), ws.close(), err ? fail(err) : ok(value));
+			const timer = setTimeout(() => done(new Error('truenas: timeout')), TIMEOUT);
+			const send = (id: number, method: string, params: unknown[] = []) => ws.send(JSON.stringify({ jsonrpc: '2.0', id, method, params }));
+			ws.onopen = () => send(1, 'auth.login_with_api_key', [key]);
+			ws.onmessage = ({ data }) => {
+				const m = JSON.parse(data);
+				if (m.error) done(new Error(`truenas: ${m.error.data?.reason ?? m.error.message}`));
+				else if (m.id === 1) m.result === true ? send(2, 'pool.query') : done(new Error('truenas: login refused'));
+				else if (m.id === 2) done(null, m.result);
+			};
+			ws.onerror = () => done(new Error('truenas: websocket failed'));
 		});
-		return (JSON.parse(body) as any[]).map((p) => ({ name: p.name as string, status: p.status as string, healthy: !!p.healthy, used: (p.allocated / p.size) * 100 }));
+		return pools.map((p) => ({ name: p.name as string, status: p.status as string, healthy: !!p.healthy, used: (p.allocated / p.size) * 100 }));
 	});
 
 export const wgdash = () =>

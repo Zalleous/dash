@@ -136,8 +136,9 @@ Each line of the panel has its own keys. A line without them shows `n/c`.
 | `TRUENAS_URL`, `TRUENAS_KEY` | pools | TrueNAS and an API key. The URL must be `https://`: TrueNAS revokes a key used over plain HTTP. |
 | `WGDASH_URL`, `WGDASH_KEY` | wg | WGDashboard and an API key. Shows peers online of all. |
 
-TrueNAS is reached with the certificate's chain checked but not its host name. A self-signed certificate needs
-`NODE_EXTRA_CA_CERTS`.
+TrueNAS 25.04 or later is read over its JSON-RPC websocket (`/api/current`). Its certificate is checked in full, host
+name included, so the default self-signed one (CN `localhost`) fails: give TrueNAS a certificate for the address in
+`TRUENAS_URL`, with its CA in `NODE_EXTRA_CA_CERTS` if that CA is private.
 
 `GUARDS_URL` is for a media stack that checks its own VPN and antivirus. dash reads these fields:
 
