@@ -24,6 +24,7 @@ The screenshots use made-up data. On a phone the tiles stack: [phone screenshot]
 | media | What Jellyfin is playing, this week's episodes and movies, the download queue, open requests, the latest added | Sonarr and Radarr, Jellyfin, Jellyseerr keys |
 | dev | Your Gitea repos with commits in the last 7 days, and CI runs that are not green | Gitea keys |
 | uptime / 24h | The last 24 hours of checks, as one strip for all services, plus a row for each service that failed one | `links.json`; Proxmox keys for the guests |
+| omnivox | The next class, work due soon, unread MIO and each course's grade, from the saved reads of an Omnivox reader that serves `/api/dash` | `OMNIVOX_URL`, `OMNIVOX_TOKEN` |
 
 A panel whose keys are missing shows `n/c`, and its tooltip names the keys. Everything else keeps working.
 
