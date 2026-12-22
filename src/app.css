@@ -149,7 +149,8 @@ button.on {
 	font-size: 0.85em;
 }
 
-/* Shared status mark: filled = have/done/ok, hatched = partial/running, empty = pending, .bad = needs you. */
+/* Shared status mark: filled = have/done/ok, hatched = partial/running, empty = pending, .live = at work now,
+   .bad = needs you. */
 .mk {
 	display: inline-block;
 	flex: none;
@@ -164,6 +165,11 @@ button.on {
 
 .mk.hatch {
 	background: var(--hatch);
+}
+
+.mk.live {
+	background: var(--live);
+	border-color: var(--live);
 }
 
 .mk.bad {

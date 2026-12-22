@@ -4,6 +4,7 @@ import { down, strips } from '#lib/server/uptime.ts';
 import type { raw } from '#lib/panels/dev/data.server.ts';
 import type { arr } from '#lib/panels/media/data.server.ts';
 import { calendar, deadlines } from '#lib/server/sources/calendar.ts';
+import { crew } from '#lib/server/sources/crew.ts';
 import { presets, presetsAction } from '#lib/server/sources/presets.ts';
 import type { Settings } from '#lib/panels/index.ts';
 import { isoDay } from '#lib/time.ts';
@@ -31,6 +32,7 @@ export const sources = merge<Source>(
 	{
 		calendar: () => cached('calendar', 5 * 60_000, calendar),
 		deadlines: () => cached('deadlines', 15 * 60_000, deadlines),
+		crew: () => cached('crew', 4_000, crew),
 		todos,
 		timer,
 		presets,

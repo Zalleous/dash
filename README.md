@@ -25,10 +25,13 @@ The screenshots use made-up data. On a phone the tiles stack: [phone screenshot]
 | dev | Your Gitea repos with commits in the last 7 days, and CI runs that are not green | Gitea keys |
 | uptime / 24h | The last 24 hours of checks, as one strip for all services, plus a row for each service that failed one | `links.json`; Proxmox keys for the guests |
 | omnivox | The next class, work due soon, unread MIO and each course's grade, from the saved reads of an Omnivox reader that serves `/api/dash` | `OMNIVOX_URL`, `OMNIVOX_TOKEN` |
+| agents | The Claude Code chats at work and the agents under each one: working, quiet or needing you, and on what | `CREW_URL`, `CREW_TOKEN` |
+| run | A milestone run: each milestone's progress, the tasks of the active ones, what the others wait for | `CREW_URL`, `CREW_TOKEN` |
+| usage | Cost and time per milestone, the run's total, and until when a usage limit pauses it | `CREW_URL`, `CREW_TOKEN` |
 
 A panel whose keys are missing shows `n/c`, and its tooltip names the keys. Everything else keeps working.
 
-The `glance` preset shows every panel except focus, dev and uptime. Edit mode adds them. [DESIGN.md](DESIGN.md)
+The `glance` preset shows every panel except focus, dev, uptime, agents, run and usage. Edit mode adds them. [DESIGN.md](DESIGN.md)
 describes the board, the presets and how the page looks and moves.
 
 The alerts panel lists what needs you: a link or a Proxmox guest down, a VPN leak or a bad VPN status,

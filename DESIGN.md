@@ -178,6 +178,21 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
 - A red alert is a red fill. A yellow alert is red type.
 - Alerts reuse the last answers the panels fetched and the uptime history. They make no requests of their own.
 
+### The agents, run and usage panels (src/lib/panels/{agents,run,usage}/, src/lib/server/sources/crew.ts)
+
+- One source, `/api/crew`, polled every 5 s and shared by the three. They only show; nothing on them acts. Out of
+  `glance`: edit mode adds them.
+- When the feed does not answer, each shows the error alone. Old rows would read as live.
+- agents is a tree: a chat, then the chats and agents it started, on one indent line per level. A row has its mark,
+  title, model and time, and under it what it is on. A chat with a link opens it in a new tab.
+- Marks: light blue is working, hatched is quiet (it says working but has written nothing for a while), empty is idle,
+  gone or stopped by a usage limit, red is needs you.
+- run draws one gauge per milestone, its share of done tasks. The active ones list their tasks: filled is done,
+  hatched is committed but not checked, light blue is working, red is a failed check. `?` marks a task matched by
+  guess. A waiting milestone names the ones it waits for.
+- usage has a row per milestone (time, cost) and the total. A usage limit shows the time work goes on.
+- Red only for what needs you: a chat or milestone that asks, and a failed check. A pause for a limit is not red.
+
 ## The board (src/lib/Board.svelte, src/lib/server/sources/presets.ts)
 
 ### Presets
