@@ -190,6 +190,7 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
 - run draws one gauge per milestone, its share of done tasks. The active ones list their tasks: filled is done,
   hatched is committed but not checked, light blue is working, red is a failed check. `?` marks a task matched by
   guess. A waiting milestone names the ones it waits for.
+  Plans that wait for a run to end come last, muted: name and milestones, no gauge.
 - usage has a row per milestone (time, cost) and the total. A usage limit shows the time work goes on.
 - Red only for what needs you: a chat or milestone that asks, and a failed check. A pause for a limit is not red.
 

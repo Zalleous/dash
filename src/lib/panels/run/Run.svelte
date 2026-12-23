@@ -42,7 +42,7 @@
 <Panel {id} attention={all.some(trouble)} facts={[['done', d && `${all.filter(over).length}/${all.length}`]]}>
 	{#if !d}
 		<Status p={s} />
-	{:else if !d.runs.length}
+	{:else if !d.runs.length && !d.queued.length}
 		<Empty drawing={flag} text="no run yet" />
 	{:else}
 		{#each d.runs as run (run.id)}
@@ -74,6 +74,17 @@
 							{/each}
 						</ul>
 					{/if}
+				</div>
+			{/each}
+		{/each}
+		{#each d.queued as plan (plan.id)}
+			<div class="run wait">
+				<span class="title" title={plan.name}>{plan.name}</span>
+				<span class="side data">{plan.project} / queued</span>
+			</div>
+			{#each plan.milestones as m (m.id)}
+				<div class="stone wait line">
+					<span class="title" title={m.title}><span class="data">{m.id}</span> {m.title}</span>
 				</div>
 			{/each}
 		{/each}

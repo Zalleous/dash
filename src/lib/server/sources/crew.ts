@@ -36,6 +36,8 @@ export type Run = {
 	finished: number | null;
 	milestones: Milestone[];
 };
-export type Crew = { at: number; limit: number | null; chats: Chat[]; idle: number; runs: Run[] };
+/* A plan that starts by itself once the runs before it on the same project are over. */
+export type Queued = { id: string; name: string; project: string; milestones: { id: string; title: string }[] };
+export type Crew = { at: number; limit: number | null; chats: Chat[]; idle: number; runs: Run[]; queued: Queued[] };
 
 export const crew = () => api<Crew>('/api/crew');
