@@ -15,12 +15,20 @@
 	const limits = $derived(b?.limits ?? []);
 	const bills = $derived(b?.bills ?? []);
 	const add = $derived(bills.reduce((n, y) => n + y.add, 0));
+	type Account = NonNullable<typeof b>['accounts'][number];
+	const flow = (a: Account) => {
+		if (a.month !== b?.month) return `from ${name(a.month)}`;
+		if (!a.typed) return `in $${Math.round(sum(a.rows.filter((r) => r.cents > 0)) / 100)}, out $${Math.round(-sum(a.rows.filter((r) => r.cents < 0)) / 100)}`;
+		const change = a.balance - (a.past[0]?.balance ?? a.balance);
+		return a.past.length ? `${change < 0 ? '' : '+'}${exact(change)} since ${name(a.past[0].month)}` : '';
+	};
 	const unsorted = $derived(b?.shops.filter((s) => !s.kind) ?? []);
 	const kinds = $derived(['income', 'move', ...limits.map((l) => l.name), ...bills.map((y) => y.name)]);
 
 	/* Whole dollars, cut toward zero so that `left` never promises more than there is; exact() where the cents matter. */
 	const usd = (cents: number) => `${cents <= -100 ? '-' : ''}$${Math.abs(Math.trunc(cents / 100))}`;
 	const exact = (cents: number) => `${cents < 0 ? '-' : ''}$${(Math.abs(cents) / 100).toFixed(2)}`;
+	const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
 	const share = (done: number, of: number) => Math.min(100, Math.max(0, (100 * done) / of));
 
 	const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short' });
@@ -31,6 +39,8 @@
 	let error = $state('');
 	let more = $state(false);
 	let open = $state('');
+	/* The account that shows its months and rows, by its place in the list. */
+	let look = $state(-1);
 	let picker = $state<HTMLInputElement>();
 	const send = (body: object) => post('budget', body).then(data.reload);
 	const run = (body: object) => send(body).then(() => (error = ''), (e) => (error = msg(e)));
@@ -110,6 +120,19 @@
 						<div class="hint">{unsorted.some((s) => s.rows.some((r) => r.cents > 0)) ? 'sort the money that came in first' : 'sort the rest first, a bill that is due may be in it'}</div>
 					{/if}
 					{#if b.missing.length}<div class="hint">no {name(b.month)} statement for {b.missing.join(', ')}</div>{/if}
+
+					<div class="label">held at the end of {name(b.month)}</div>
+					{#each b.accounts as a, i (i)}
+						<button class="row account" aria-expanded={look === i} onclick={() => (look = look === i ? -1 : i)}>
+							<span class="name">{a.name}</span>
+							<span class="hint">{flow(a)}</span>
+							<span>{exact(a.balance)}</span>
+						</button>
+						{#if look === i}
+							{#each a.rows as r, n (n)}<div class="hint">{r.day.slice(8)}: {exact(r.cents)} {r.text}</div>{/each}
+							<div class="hint">{a.past.length ? `before: ${a.past.map((p) => `${name(p.month)} ${exact(p.balance)}`).join(', ')}` : 'no month before this one'}</div>
+						{/if}
+					{/each}
 				{:else}
 					{#each b.shares as s (s.name)}
 						<div class="row"><span class="name">{s.name}</span><span class="hint">{s.goal ? `until ${usd(s.goal)}` : ''}</span><span>{s.pct}%</span></div>
@@ -119,7 +142,7 @@
 
 			<form onsubmit={(e) => (e.preventDefault(), type())}>
 				<span aria-hidden="true">+</span>
-				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a bill, a share or a goal" title="limit food 300, bill insurance 600 june (once a year), share project 40 (percent), goal emergency 5000. 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
+				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a bill, a share, a goal or a value" title="limit food 300, bill insurance 600 june (once a year), share project 40 (percent), goal emergency 5000, value investments 1250 (what it is worth now). 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
 				<button type="button" onclick={() => picker?.click()} title="Wealthsimple monthly statements, as CSV. You can also drop them on this panel.">upload</button>
 				<input bind:this={picker} type="file" accept=".csv" multiple hidden onchange={(e) => upload(e.currentTarget.files)} />
 			</form>
@@ -238,14 +261,18 @@
 		border-bottom: 1px solid var(--track);
 	}
 
+	.shop,
+	.account {
+		padding: 0;
+		border: 0;
+		text-align: left;
+	}
+
 	.shop {
 		display: flex;
 		align-items: center;
 		width: 100%;
 		gap: 0.6rem;
-		padding: 0;
-		border: 0;
-		text-align: left;
 	}
 
 	.shop .name {

@@ -209,7 +209,9 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
 - Then the transfers for the next month, one row per account, to the cent. An account with a goal has a gauge of its
   balance, the others their percent. They wait until all money in is sorted, since it could be income, and once a
   bill is due, until everything is.
-- A typed line sets a limit, a bill, a share or a goal. Statements come in by the `upload` button or a drop on the panel.
+- Then what each account holds at the end of the month, with what came in and went out. A click opens its rows and the
+  balances of the months before. A typed value shows its change instead: it has no rows.
+- A typed line sets a limit, a bill, a share, a goal or a value. Statements come in by the `upload` button or a drop on the panel.
 - Shops to sort come last. A click opens one: its days and a row of buttons, one per kind. The sorted ones fold away
   under `+n sorted`.
 

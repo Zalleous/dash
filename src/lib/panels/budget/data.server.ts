@@ -10,8 +10,9 @@ export async function budget() {
 	const limits = db.prepare('SELECT name, amount FROM limits ORDER BY rowid').all() as { name: string; amount: number }[];
 	const yearly = db.prepare('SELECT name, amount, due, since FROM bills ORDER BY rowid').all() as { name: string; amount: number; due: number; since: number | null }[];
 	const shares = db.prepare('SELECT name, pct, goal FROM shares ORDER BY rowid').all() as { name: string; pct: number; goal: number | null }[];
-	/* SQLite takes the other columns from the row that holds the MAX. */
-	const accounts = db.prepare('SELECT account, name, MAX(month) AS month, balance FROM statements GROUP BY account').all() as { account: string; name: string; month: string; balance: number }[];
+	/* The newest statement comes first, and in the same month a typed value (its account starts with !). */
+	const statements = db.prepare('SELECT account, name, month, balance FROM statements ORDER BY month DESC, account').all() as { account: string; name: string; month: string; balance: number }[];
+	const accounts = Object.values(Object.groupBy(statements, (s) => s.account)).map(([last, ...past] = []) => ({ ...last, past }));
 	const balance = (name: string) => accounts.find((a) => a.name === name)?.balance ?? 0;
 
 	const kinds = new Set(['income', 'move', ...limits.map((l) => l.name), ...yearly.map((y) => y.name)]);
@@ -34,6 +35,8 @@ export async function budget() {
 	const shops = Object.entries(Object.groupBy(rows.filter((r) => r.month === month), (r) => r.shop))
 		.map(([name, its = []]) => ({ name, kind: its[0].kind, cents: sum(its), rows: its.map(({ day, cents }) => ({ day, cents })) }))
 		.sort((a, b) => Number(!!a.kind) - Number(!!b.kind) || Math.abs(b.cents) - Math.abs(a.cents));
+	const order = ['main', 'spending', ...shares.map((s) => s.name)];
+	const place = (name: string) => order.indexOf(name) + 1 || Infinity;
 	const total = limits.reduce((n, l) => n + l.amount, 0);
 	const bills = yearly.map(({ since, ...y }) => {
 		if (!month || since === null) return { ...y, saved: 0, add: 0 };
@@ -54,16 +57,23 @@ export async function budget() {
 		limits: limits.map((l) => ({ ...l, done: month ? spent(l.name, [month]) : 0, usual: usual ? Math.round(spent(l.name, last3) / 3) : null })),
 		bills,
 		shares,
+		accounts: accounts.toSorted((a, b) => (place(a.name) === place(b.name) ? 0 : place(a.name) - place(b.name))).map(({ account, past, ...a }) => ({
+			...a,
+			typed: account.startsWith('!'),
+			past: past.slice(0, 11).map(({ month, balance }) => ({ month, balance })),
+			rows: db.prepare('SELECT day, text, cents FROM transactions WHERE account = ? AND month = ? ORDER BY rowid').all(account, a.month) as { day: string; text: string; cents: number }[]
+		})),
 		missing: ['spending', ...shares.filter((s) => s.goal !== null).map((s) => s.name)].filter((name) => !accounts.some((a) => a.name === name && a.month === month)),
 		plan: month && known ? split(months[0].in, total + add, balance('spending') - held, shares.map((s) => ({ ...s, balance: balance(s.name) }))) : null
 	};
 }
 
+const lastMonth = () => (db.prepare('SELECT MAX(month) AS month FROM statements').get() as { month: string | null }).month;
 /* The month the next transfers are for. */
-function upcoming() {
-	const { month } = db.prepare('SELECT MAX(month) AS month FROM statements').get() as { month: string | null };
+const upcoming = () => {
+	const month = lastMonth();
 	return month ? index(month) + 1 : null;
-}
+};
 
 /* A month's statement replaces the one from before, so the same file twice counts once. */
 function upload(files: { name: string; text: string }[]) {
@@ -84,7 +94,7 @@ function upload(files: { name: string; text: string }[]) {
 
 function type(text: string) {
 	const line = parse(text);
-	if (!line) throw new Error('try limit food 300, bill insurance 600 june, share project 40 or goal emergency 5000');
+	if (!line) throw new Error('try limit food 300, bill insurance 600 june, share project 40, goal emergency 5000 or value investments 1250');
 	const { op, name, amount } = line;
 	if (op === 'limit' || op === 'bill') {
 		const other = db.prepare(`SELECT 1 FROM ${op === 'limit' ? 'bills' : 'limits'} WHERE name = ?`).get(name);
@@ -103,6 +113,13 @@ function type(text: string) {
 		if (others + amount > 100) throw new Error(`only ${100 - others}% is free`);
 		if (amount) db.prepare('INSERT INTO shares (name, pct) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET pct = excluded.pct').run(name, amount);
 		else db.prepare('DELETE FROM shares WHERE name = ?').run(name);
+	} else if (op === 'value') {
+		/* What an account without a readable statement holds, kept as a statement without rows. */
+		if (name === 'main' || name === 'spending') throw new Error(`${name} is read from its statement`);
+		const month = lastMonth();
+		if (!month) throw new Error('upload a statement first: a value goes with its month');
+		if (amount) db.prepare('INSERT OR REPLACE INTO statements (account, month, name, balance) VALUES (?, ?, ?, ?)').run(`!${name}`, month, name, amount);
+		else db.prepare('DELETE FROM statements WHERE account = ?').run(`!${name}`);
 	} else if (!db.prepare('UPDATE shares SET goal = ? WHERE name = ?').run(amount || null, name).changes) {
 		throw new Error(`no share for ${name} yet: add it with share ${name} 20`);
 	}

@@ -275,13 +275,15 @@ nickname, which Wealthsimple puts in the file's name, so keep the names the file
      month's transfer and kept there, so that all of it is there in June.
    - `share project 40`: the percent of what is left after the limits that goes to the account `Project`.
    - `goal emergency 5000`: the account `Emergency` gets its share up to that balance, then the others split it.
+   - `value investments 1250`: what an account without a readable statement is worth, for the last month you uploaded.
 2. After the month, download each account's monthly statement as CSV and drop the files on the panel. Uploading a month
    again replaces it.
 3. Sort each new shop once: `income`, `move` (between your own accounts), a limit or a bill. Dash remembers it.
 
 The panel then shows the transfers. Spending is filled up to the sum of the limits and what is set aside for the bills:
 what you spent less lowers the transfer, and what you took from a bill's money is put back. The shares split the rest of the
-month's income, and Main keeps what remains. An account with a goal needs its statement too, for its balance.
+month's income, and Main keeps what remains. Below them is what each account holds; click one for its rows and the
+months before. An account with a goal needs its statement too, for its balance.
 
 ## Security
 

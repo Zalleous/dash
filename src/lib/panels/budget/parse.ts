@@ -7,10 +7,10 @@ function cents(s: string) {
 const MONTHS = 'january february march april may june july august september october november december'.split(' ');
 
 /* A typed line: `limit food 300` (cents), `bill insurance 600 june` (cents, and the month from 0), `share project 40`
-   (percent) or `goal emergency 5000` (cents), 0 to remove it. Null for anything else. */
+   (percent), `goal emergency 5000` or `value investments 1250` (cents), 0 to remove it. Null for anything else. */
 export function parse(text: string) {
 	const [op, name, value, month = '', more] = text.trim().toLowerCase().split(/\s+/);
-	if (!value || more || name.length > 30 || (op !== 'limit' && op !== 'bill' && op !== 'share' && op !== 'goal')) return null;
+	if (!value || more || name.length > 30 || (op !== 'limit' && op !== 'bill' && op !== 'share' && op !== 'goal' && op !== 'value')) return null;
 	const amount = op === 'share' ? Number(value.match(/^(\d{1,3})%?$/)?.[1] ?? -1) : (cents(value) ?? -1);
 	if (amount < 0 || (op === 'share' && amount > 100)) return null;
 	if (op !== 'bill') return month ? null : { op, name, amount };

@@ -14,6 +14,7 @@ test('a typed line', () => {
 	expect(parse('goal emergency 0')).toEqual({ op: 'goal', name: 'emergency', amount: 0 });
 	expect(parse('bill insurance 600 june')).toEqual({ op: 'bill', name: 'insurance', amount: 60000, due: 5 });
 	expect(parse('bill insurance 600 Sept')).toMatchObject({ due: 8 });
+	expect(parse('value investments 1250.5')).toEqual({ op: 'value', name: 'investments', amount: 125050 });
 	expect(parse('bill insurance 0')).toMatchObject({ op: 'bill', amount: 0 });
 	for (const bad of ['', 'bill insurance 600', 'bill insurance 600 ju', 'bill insurance 600 juin', 'bill insurance 0 x', 'limit food 200 june', '12.50 food', 'limit food', 'limit food -5', 'limit food 1.234', 'limit food 200 more', 'share project 101', 'share project 12.5']) expect(parse(bad), bad).toBeNull();
 });
@@ -59,6 +60,7 @@ test('a month from its files to the transfers', async () => {
 	const type = (text: string) => budgetAction({ text });
 	const sort = (shop: string, kind: string) => budgetAction({ shop, kind });
 	for (const line of ['limit food 300', 'limit gas 100', 'share emergency 50', 'goal emergency 1000', 'share project 50']) await type(line);
+	await expect(type('value investments 5')).rejects.toThrow('upload a statement first');
 	const main = file('Main', '2026-11', ['01|AFT_IN|Pay|2000|2000', '02|TRFOUT|To spending|-400|1600']);
 	const spending = file('Spending', '2026-11', ['02|TRFIN|From main|400|400', '05|SPEND|METRO #1234|-50|350', '09|SPEND|METRO #9876|-60|290', '10|SPEND|METRO #1234|10|300']);
 	const fund = file('Emergency', '2026-11', ['02|TRFIN|From main|900|900']);
@@ -71,6 +73,9 @@ test('a month from its files to the transfers', async () => {
 	expect(b.months).toEqual([{ month: '2026-11', in: 200000, out: 10000 }]);
 	expect(b.missing).toEqual([]);
 	expect([b.plan!.left, b.plan!.spending, b.plan!.parts.map((p) => p.cents), b.plan!.stays]).toEqual([30000, 10000, [10000, 180000], 0]);
+
+	expect(b.accounts.map((a) => [a.name, a.balance, a.rows.length])).toEqual([['main', 160000, 2], ['spending', 30000, 4], ['emergency', 90000, 1]]);
+	expect(b.accounts[2]).toEqual({ name: 'emergency', month: '2026-11', balance: 90000, typed: false, past: [], rows: [{ day: '2026-11-02', text: 'From main', cents: 90000 }] });
 
 	/* The same files again change nothing, a bad one in the lot keeps all of them out, and December knows the shops. */
 	expect(await budgetAction({ files: [main, spending, fund] })).toEqual(b);
@@ -131,4 +136,22 @@ test('a yearly bill kept in spending', async () => {
 	await expect(type('limit insurance 5')).rejects.toThrow('taken');
 	await expect(type('bill food 5 may')).rejects.toThrow('taken');
 	expect((await type('bill insurance 0')).bills).toEqual([]);
+});
+
+/* Goes on from the bill: the last statement is December 2027. */
+test('a typed value for an account without statements', async () => {
+	const type = (text: string) => budgetAction({ text });
+	const of = (b: Awaited<ReturnType<typeof type>>, name: string) => b.accounts.filter((a) => a.name === name).map((a) => [a.typed, a.month, a.balance, a.past.map((p) => p.balance)]);
+	const project = (b: Awaited<ReturnType<typeof type>>) => b.plan!.parts.find((p) => p.name === 'project')!.balance;
+	let b = await type('value investments 1250');
+	expect(of(b, 'investments')).toEqual([[true, '2027-12', 125000, []]]);
+	expect(project(await type('value project 100'))).toBe(10000);
+	const months = b.months.length;
+	/* A newer statement wins over a typed value. */
+	await budgetAction({ files: [file('Spending', '2028-01', ['05|SPEND|METRO #1|-10|90']), file('Project', '2028-01', ['05|TRFIN|From main|250|250'])] });
+	b = await type('value investments 1300');
+	expect(of(b, 'investments')).toEqual([[true, '2028-01', 130000, [125000]]]);
+	expect([project(b), b.months.length]).toEqual([25000, months + 1]);
+	await expect(type('value spending 5')).rejects.toThrow('read from its statement');
+	expect(of(await type('value investments 0'), 'investments')).toEqual([]);
 });
