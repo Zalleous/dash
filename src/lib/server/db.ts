@@ -22,6 +22,9 @@ db.exec(`
 	CREATE TABLE IF NOT EXISTS sessions (project TEXT NOT NULL, start INTEGER NOT NULL, "end" INTEGER);
 	CREATE TABLE IF NOT EXISTS presets (name TEXT PRIMARY KEY, pos INTEGER NOT NULL, layout TEXT NOT NULL);
 	CREATE TABLE IF NOT EXISTS panels (id TEXT PRIMARY KEY, kind TEXT NOT NULL, settings TEXT NOT NULL);
+	CREATE TABLE IF NOT EXISTS speedtest (ts INTEGER PRIMARY KEY, down REAL, up REAL, ping REAL);
+	CREATE TABLE IF NOT EXISTS budget (name TEXT PRIMARY KEY, goal INTEGER NOT NULL, amount INTEGER NOT NULL);
+	CREATE TABLE IF NOT EXISTS spending (id INTEGER PRIMARY KEY, day TEXT NOT NULL, cents INTEGER NOT NULL, name TEXT NOT NULL, note TEXT NOT NULL);
 `);
 
 /* Glance, the preset every load opens on: the panels for a look in passing (all but the kinds whose meta says

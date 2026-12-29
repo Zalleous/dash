@@ -161,7 +161,7 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
 - Red fills: `.err`, `.mk.bad`, a red alert in the alerts panel. Text on a red fill is `--on-signal`, because red type on the
   blue sheet is too faint for small text.
 - Red type: the `✱` mark, and a name or value in trouble: a service that is down, a deadline 2 days away or less,
-  an overdue todo's date, a failed CI run, a homelab value or gauge over its limit, a stuck download.
+  an overdue todo's date, a failed CI run, a homelab value or gauge over its limit, a stuck download, a budget over its limit, a failed speed test.
 - A critical guest card in the homelab carousel and an event within 15 minutes are red fills.
 - In edit mode, a tile that would overlap another gets a red border.
 - Nothing flashes more than 3 times a second: the mark blinks twice in one second, the car's lights once a second.
@@ -193,6 +193,17 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
   Plans that wait for a run to end come last, muted: name and milestones, no gauge.
 - usage has a row per milestone (time, cost) and the total. A usage limit shows the time work goes on.
 - Red only for what needs you: a chat or milestone that asks, and a failed check. A pause for a limit is not red.
+
+### The speedtest and budget panels (src/lib/panels/{speedtest,budget}/, src/lib/speed.ts)
+
+- Both are out of `glance`: edit mode adds them.
+- speedtest draws the week as columns of characters, one per 6 hours: `#` full, `:` half, `.` no test, a red `x` a
+  failed one. Down and up are two charts, each on its own scale from 0, never one chart with two scales. A slot with
+  several tests shows the lowest. Hover a column for its time and value.
+- The device test is the link from this browser to dash. Its result is not kept.
+- budget has a gauge per limit, with what is left, then one per goal, with what is saved. Over a limit, the row is red
+  with `✱` and says by how much. Limits count the month, goals count everything.
+- An entry is a typed line. `×` takes one back and puts its line in the field, to fix and enter again.
 
 ## The board (src/lib/Board.svelte, src/lib/server/sources/presets.ts)
 

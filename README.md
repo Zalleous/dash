@@ -25,13 +25,15 @@ The screenshots use made-up data. On a phone the tiles stack: [phone screenshot]
 | dev | Your Gitea repos with commits in the last 7 days, and CI runs that are not green | Gitea keys |
 | uptime / 24h | The last 24 hours of checks, as one strip for all services, plus a row for each service that failed one | `links.json`; Proxmox keys for the guests |
 | omnivox | The next class, work due soon, unread MIO and each course's grade, from the saved reads of an Omnivox reader that serves `/api/dash` | `OMNIVOX_URL`, `OMNIVOX_TOKEN` |
+| speedtest | The internet line from the server, tested every 6 hours: the last result and a week of down and up, with a button for a test now. A second button tests the device you are on, against dash. | Nothing (speed.cloudflare.com, no key). A test moves up to 120 MB, about 15 GB a month in all. |
+| budget | A limit per category for the month, savings goals, and the month's entries. Typed as `12.50 food lunch`, `limit food 200` or `goal wheels 2000`, here or in Ctrl+K; an amount of 0 removes a limit or a goal. | Nothing |
 | agents | The Claude Code chats at work and the agents under each one: working, quiet or needing you, and on what | `CREW_URL`, `CREW_TOKEN` |
 | run | A milestone run: each milestone's progress, the tasks of the active ones, what the others wait for | `CREW_URL`, `CREW_TOKEN` |
 | usage | Cost and time per milestone, the run's total, and until when a usage limit pauses it | `CREW_URL`, `CREW_TOKEN` |
 
 A panel whose keys are missing shows `n/c`, and its tooltip names the keys. Everything else keeps working.
 
-The `glance` preset shows every panel except focus, dev, uptime, agents, run and usage. Edit mode adds them. [DESIGN.md](DESIGN.md)
+The `glance` preset shows every panel except focus, dev, uptime, speedtest, budget, agents, run and usage. Edit mode adds them. [DESIGN.md](DESIGN.md)
 describes the board, the presets and how the page looks and moves.
 
 The alerts panel lists what needs you: a link or a Proxmox guest down, a VPN leak or a bad VPN status,
@@ -54,8 +56,8 @@ npm run build
 npm start
 ```
 
-The board is at http://localhost:3000. Settings, presets, the timer and the uptime history are kept in `dash.db`
-(`DB_PATH`).
+The board is at http://localhost:3000. Settings, presets, the timer, the budget, and the uptime and speed test
+history are kept in `dash.db` (`DB_PATH`).
 
 ### With Docker
 
@@ -264,13 +266,14 @@ left out.
 
 ## Security
 
-dash has no login. Anyone who can reach it can read everything it shows and can write to your vault, because it
+dash has no login. Anyone who can reach it can read everything it shows, the budget too, and can write to your vault, because it
 writes through `GITEA_TOKEN`. Run it on a trusted LAN, or behind a reverse proxy that asks for a login.
 
 ## Behind a proxy, and private CAs
 
 - adapter-node 6 has no `ORIGIN` variable, and dash needs none. SvelteKit's cross-site check skips POSTs with
-  `Content-Type: application/json`, and every POST dash makes is JSON. So `PROTOCOL_HEADER` and `HOST_HEADER` are
+  `Content-Type: application/json`, and every POST dash makes is JSON, or plain bytes for the device speed test, which
+  the check skips too. So `PROTOCOL_HEADER` and `HOST_HEADER` are
   not needed either.
 - Services with a self-signed certificate or a private CA need that CA in a PEM file named by
   `NODE_EXTRA_CA_CERTS`, set in the real environment (see How `.env` is loaded).
