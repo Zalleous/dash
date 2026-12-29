@@ -13,8 +13,10 @@
 	const data = poll<Data<typeof budget>>('/api/budget', 60_000);
 	const b = $derived(data.data);
 	const limits = $derived(b?.limits ?? []);
+	const bills = $derived(b?.bills ?? []);
+	const add = $derived(bills.reduce((n, y) => n + y.add, 0));
 	const unsorted = $derived(b?.shops.filter((s) => !s.kind) ?? []);
-	const kinds = $derived(['income', 'move', ...limits.map((l) => l.name)]);
+	const kinds = $derived(['income', 'move', ...limits.map((l) => l.name), ...bills.map((y) => y.name)]);
 
 	/* Whole dollars, cut toward zero so that `left` never promises more than there is; exact() where the cents matter. */
 	const usd = (cents: number) => `${cents <= -100 ? '-' : ''}$${Math.abs(Math.trunc(cents / 100))}`;
@@ -60,7 +62,7 @@
 	{#if b}
 		<!-- svelte-ignore a11y_no_static_element_interactions (the upload button does the same) -->
 		<div class="body" ondragover={(e) => e.preventDefault()} ondrop={(e) => (e.preventDefault(), upload(e.dataTransfer?.files))}>
-			{#if !b.month && !limits.length && !b.shares.length}<Empty drawing={DRAWING} text="drop a bank statement here, or type limit food 300" />{/if}
+			{#if !b.month && !limits.length && !bills.length && !b.shares.length}<Empty drawing={DRAWING} text="drop a bank statement here, or type limit food 300" />{/if}
 
 			<div class="rows">
 				{#if b.month && limits.length}<div class="label">spent in {name(b.month)}</div>{/if}
@@ -74,12 +76,22 @@
 					{#if l.usual !== null && Math.abs(l.usual - l.amount) > l.amount / 4}<div class="hint">usually {usd(l.usual)}, the limit is {usd(l.amount)}</div>{/if}
 				{/each}
 
+				{#if bills.length}<div class="label">set aside in spending</div>{/if}
+				{#each bills as y (y.name)}
+					<div class="row" title="{exact(y.saved)} of {exact(y.amount)}">
+						<span class="name">{y.name}</span>
+						<Gauge value={share(y.saved, y.amount)} />
+						<span>{usd(y.saved)} of {usd(y.amount)}</span>
+					</div>
+					<div class="hint">due in {monthFormat.format(new Date(2000, y.due)).toLowerCase()}{#if y.saved === y.amount}, not paid yet{:else if b.month}, +{exact(y.add)} for {name(b.month, 1)}{/if}</div>
+				{/each}
+
 				{#if b.month}
 					<div class="label">move for {name(b.month, 1)}</div>
 					{#if b.plan}
 						<div class="row">
 							<span class="name">spending</span>
-							<span class="hint" title="The limits together, minus what is still in the account">{usd(b.plan.limits)} - {exact(b.plan.left)} left</span>
+							<span class="hint" title="The limits together{add ? ' and the bills' : ''}, minus what is left in the account{bills.length ? ' besides the money set aside' : ''}">{usd(b.plan.limits - add)}{add ? ` + ${exact(add)}` : ''} {b.plan.left < 0 ? `+ ${exact(-b.plan.left)} over` : `- ${exact(b.plan.left)} left`}</span>
 							<span>{exact(b.plan.spending)}</span>
 						</div>
 						{#each b.plan.parts as p (p.name)}
@@ -95,7 +107,7 @@
 							<span>{exact(Math.abs(b.plan.stays))}</span>
 						</div>
 					{:else}
-						<div class="hint">sort the money that came in first</div>
+						<div class="hint">{unsorted.some((s) => s.rows.some((r) => r.cents > 0)) ? 'sort the money that came in first' : 'sort the rest first, a bill that is due may be in it'}</div>
 					{/if}
 					{#if b.missing.length}<div class="hint">no {name(b.month)} statement for {b.missing.join(', ')}</div>{/if}
 				{:else}
@@ -107,7 +119,7 @@
 
 			<form onsubmit={(e) => (e.preventDefault(), type())}>
 				<span aria-hidden="true">+</span>
-				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a share or a goal" title="limit food 300, share project 40 (percent), goal emergency 5000. 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
+				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a bill, a share or a goal" title="limit food 300, bill insurance 600 june (once a year), share project 40 (percent), goal emergency 5000. 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
 				<button type="button" onclick={() => picker?.click()} title="Wealthsimple monthly statements, as CSV. You can also drop them on this panel.">upload</button>
 				<input bind:this={picker} type="file" accept=".csv" multiple hidden onchange={(e) => upload(e.currentTarget.files)} />
 			</form>

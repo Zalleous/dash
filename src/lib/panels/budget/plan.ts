@@ -19,3 +19,17 @@ export function split(income: number, limits: number, left: number, shares: Shar
 	const parts = shares.map((s) => ({ ...s, cents: got.get(s.name) ?? 0 }));
 	return { income, limits, left, spending, parts, stays: income - spending - parts.reduce((n, p) => n + p.cents, 0) };
 }
+
+/* A YYYY-MM as a number, so that months can be counted. */
+export const index = (month: string) => Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1;
+
+export type Bill = { amount: number; due: number; since: number; paid: number | null };
+
+/* What Spending holds for a yearly bill at the end of a month, in cents: the same part each month until it is due, then
+   all of it until it is paid. A payment counts for the due month nearest to it, so an early or a late one starts the next year. */
+export function saved({ amount, due, since, paid }: Bill, at: number) {
+	const from = Math.max(since, (paid ?? -Infinity) + 1);
+	const first = Math.max(since, (paid ?? -Infinity) + 6);
+	const end = first + ((due - (first % 12) + 12) % 12);
+	return Math.round(amount * Math.min(1, Math.max(0, (at - from + 1) / (end - from + 1))));
+}

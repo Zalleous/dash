@@ -271,13 +271,16 @@ nickname, which Wealthsimple puts in the file's name, so keep the names the file
 
 1. Type your rules, in the panel or in Ctrl+K. An amount of 0 removes one.
    - `limit food 300`: what a category may take in a month.
+   - `bill insurance 600 june`: a bill that comes once a year, paid from `Spending`. A part of it is added to each
+     month's transfer and kept there, so that all of it is there in June.
    - `share project 40`: the percent of what is left after the limits that goes to the account `Project`.
    - `goal emergency 5000`: the account `Emergency` gets its share up to that balance, then the others split it.
 2. After the month, download each account's monthly statement as CSV and drop the files on the panel. Uploading a month
    again replaces it.
-3. Sort each new shop once: `income`, `move` (between your own accounts) or a limit. Dash remembers it.
+3. Sort each new shop once: `income`, `move` (between your own accounts), a limit or a bill. Dash remembers it.
 
-The panel then shows the transfers. Spending is filled up to the sum of the limits, the shares split the rest of the
+The panel then shows the transfers. Spending is filled up to the sum of the limits and what is set aside for the bills:
+what you spent less lowers the transfer, and what you took from a bill's money is put back. The shares split the rest of the
 month's income, and Main keeps what remains. An account with a goal needs its statement too, for its balance.
 
 ## Security

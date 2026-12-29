@@ -204,9 +204,12 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
 - budget shows the last month that has a statement. First a gauge per limit, with what is left. Over a limit, the row is
   red with `✱` and says by how much. When the average of three sorted months is more than a quarter off a limit, a muted
   line says so.
+- Then a gauge per yearly bill: what Spending holds for it, of how much. A muted line says when it is due and what the
+  next transfer adds, or that it is not paid yet.
 - Then the transfers for the next month, one row per account, to the cent. An account with a goal has a gauge of its
-  balance, the others their percent. They wait until all money in is sorted, since it could be income.
-- A typed line sets a limit, a share or a goal. Statements come in by the `upload` button or a drop on the panel.
+  balance, the others their percent. They wait until all money in is sorted, since it could be income, and once a
+  bill is due, until everything is.
+- A typed line sets a limit, a bill, a share or a goal. Statements come in by the `upload` button or a drop on the panel.
 - Shops to sort come last. A click opens one: its days and a row of buttons, one per kind. The sorted ones fold away
   under `+n sorted`.
 

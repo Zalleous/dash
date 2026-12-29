@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { budgetAction } from '#lib/panels/budget/data.server.ts';
 import { parse, shop, statement } from '#lib/panels/budget/parse.ts';
-import { split } from '#lib/panels/budget/plan.ts';
+import { index, saved, split } from '#lib/panels/budget/plan.ts';
 
 const file = (account: string, month: string, rows: string[]) => ({
 	name: `${account}-monthly-statement-transactions-${account.replace(/\W/g, '')}1CAD-${month}-01.csv`,
@@ -12,7 +12,10 @@ test('a typed line', () => {
 	expect(parse('Limit Food 12,5')).toEqual({ op: 'limit', name: 'food', amount: 1250 });
 	expect(parse('share project 40%')).toEqual({ op: 'share', name: 'project', amount: 40 });
 	expect(parse('goal emergency 0')).toEqual({ op: 'goal', name: 'emergency', amount: 0 });
-	for (const bad of ['', '12.50 food', 'limit food', 'limit food -5', 'limit food 1.234', 'limit food 200 more', 'share project 101', 'share project 12.5']) expect(parse(bad), bad).toBeNull();
+	expect(parse('bill insurance 600 june')).toEqual({ op: 'bill', name: 'insurance', amount: 60000, due: 5 });
+	expect(parse('bill insurance 600 Sept')).toMatchObject({ due: 8 });
+	expect(parse('bill insurance 0')).toMatchObject({ op: 'bill', amount: 0 });
+	for (const bad of ['', 'bill insurance 600', 'bill insurance 600 ju', 'bill insurance 600 juin', 'bill insurance 0 x', 'limit food 200 june', '12.50 food', 'limit food', 'limit food -5', 'limit food 1.234', 'limit food 200 more', 'share project 101', 'share project 12.5']) expect(parse(bad), bad).toBeNull();
 });
 
 test('a shop is known again under another number', () => {
@@ -89,4 +92,43 @@ test('a month from its files to the transfers', async () => {
 	await expect(type('12.50 food lunch')).rejects.toThrow('try limit food 300');
 	/* Without its limit a shop has to be sorted again. */
 	expect((await type('limit food 0')).shops[0].kind).toBeNull();
+});
+
+test('a yearly bill is saved for in equal parts', () => {
+	const at = (month: string, since: string, paid: string | null = null) => saved({ amount: 60000, due: 5, since: index(since), paid: paid ? index(paid) : null }, index(month));
+	const year = (n: number, since: string, paid: string | null = null) => Array.from({ length: n }, (_, i) => at(`2027-${String(i + 1).padStart(2, '0')}`, since, paid));
+	/* From January all of it is there in June, and stays until it is paid. */
+	expect(year(8, '2027-01')).toEqual([10000, 20000, 30000, 40000, 50000, 60000, 60000, 60000]);
+	expect(at('2026-12', '2027-01')).toBe(0);
+	expect(at('2027-06', '2027-06')).toBe(60000);
+	/* Paid on time, early or late, the next one is due in June 2028. */
+	expect([at('2027-06', '2027-01', '2027-06'), at('2027-07', '2027-01', '2027-06'), at('2028-05', '2027-01', '2027-06'), at('2028-06', '2027-01', '2027-06')]).toEqual([0, 5000, 55000, 60000]);
+	expect([at('2027-05', '2027-01', '2027-05'), at('2027-06', '2027-01', '2027-05'), at('2028-06', '2027-01', '2027-05')]).toEqual([0, 4615, 60000]);
+	expect([at('2027-08', '2027-01', '2027-08'), at('2028-06', '2027-01', '2027-08')]).toEqual([0, 60000]);
+	/* A payment from before the bill was typed. */
+	expect(at('2027-01', '2027-01', '2026-06')).toBe(10000);
+	expect(at('2027-01', '2027-01', '2024-06')).toBe(10000);
+});
+
+/* Goes on from the month above: the last statement is December 2026. */
+test('a yearly bill kept in spending', async () => {
+	const type = (text: string) => budgetAction({ text });
+	const spending = (month: string, ...rows: string[]) => budgetAction({ files: [file('Spending', month, rows)] });
+	const of = (b: Awaited<ReturnType<typeof type>>) => [b.bills[0].saved, b.bills[0].add, b.plan && [b.plan.left, b.plan.spending]];
+	await type('limit food 500');
+	expect(of(await type('bill insurance 600 december'))).toEqual([0, 5000, [28000, 27000]]);
+	/* Three months in: $30 over the limits is put back, $40 under them is taken off, just the parts change nothing. */
+	expect(of(await spending('2027-03', '05|SPEND|METRO #1|-530|120'))).toEqual([15000, 5000, [-3000, 58000]]);
+	expect(of(await spending('2027-03', '05|SPEND|METRO #1|-460|190'))).toEqual([15000, 5000, [4000, 51000]]);
+	expect(of(await spending('2027-03', '05|SPEND|METRO #1|-500|150'))).toEqual([15000, 5000, [0, 55000]]);
+	/* Due: it waits for what is not sorted, stays until it is paid, then starts over. */
+	expect(of(await spending('2027-12', '05|SPEND|METRO #1|-500|600'))).toEqual([60000, 0, [0, 50000]]);
+	expect(of(await spending('2027-12', '05|SPEND|METRO #1|-500|600', '06|SPEND|INSURER|-600|0'))).toEqual([60000, 0, null]);
+	const b = await budgetAction({ shop: 'insurer', kind: 'insurance' });
+	expect(of(b)).toEqual([0, 5000, [0, 55000]]);
+	expect(b.months[0].out).toBe(110000);
+
+	await expect(type('limit insurance 5')).rejects.toThrow('taken');
+	await expect(type('bill food 5 may')).rejects.toThrow('taken');
+	expect((await type('bill insurance 0')).bills).toEqual([]);
 });

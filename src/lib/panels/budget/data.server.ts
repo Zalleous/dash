@@ -1,19 +1,20 @@
 import { parse, shop, statement } from '#lib/panels/budget/parse.ts';
-import { split } from '#lib/panels/budget/plan.ts';
+import { index, saved, split } from '#lib/panels/budget/plan.ts';
 import { db, tx } from '#lib/server/db.ts';
 
 const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
 
 /* The last month with a statement, and the transfers for the one after it. Amounts are whole cents. A shop's kind is
-   income, move (between the user's own accounts, so neither spent nor earned) or the name of a limit. */
+   income, move (between the user's own accounts, so neither spent nor earned) or the name of a limit or a bill. */
 export async function budget() {
 	const limits = db.prepare('SELECT name, amount FROM limits ORDER BY rowid').all() as { name: string; amount: number }[];
+	const yearly = db.prepare('SELECT name, amount, due, since FROM bills ORDER BY rowid').all() as { name: string; amount: number; due: number; since: number | null }[];
 	const shares = db.prepare('SELECT name, pct, goal FROM shares ORDER BY rowid').all() as { name: string; pct: number; goal: number | null }[];
 	/* SQLite takes the other columns from the row that holds the MAX. */
 	const accounts = db.prepare('SELECT account, name, MAX(month) AS month, balance FROM statements GROUP BY account').all() as { account: string; name: string; month: string; balance: number }[];
 	const balance = (name: string) => accounts.find((a) => a.name === name)?.balance ?? 0;
 
-	const kinds = new Set(['income', 'move', ...limits.map((l) => l.name)]);
+	const kinds = new Set(['income', 'move', ...limits.map((l) => l.name), ...yearly.map((y) => y.name)]);
 	/* An account with a share is money set aside: only its balance counts. */
 	const aside = new Set(accounts.filter((a) => shares.some((s) => s.name === a.name)).map((a) => a.account));
 	const rows = (db.prepare('SELECT r.account, r.month, r.day, r.shop, r.cents, k.kind FROM transactions r LEFT JOIN shops k USING (shop) ORDER BY r.rowid').all() as { account: string; month: string; day: string; shop: string; cents: number; kind: string | null }[])
@@ -34,17 +35,34 @@ export async function budget() {
 		.map(([name, its = []]) => ({ name, kind: its[0].kind, cents: sum(its), rows: its.map(({ day, cents }) => ({ day, cents })) }))
 		.sort((a, b) => Number(!!a.kind) - Number(!!b.kind) || Math.abs(b.cents) - Math.abs(a.cents));
 	const total = limits.reduce((n, l) => n + l.amount, 0);
-	/* Money in that is not sorted yet could be income: no transfers before that is known. */
-	const known = !shops.some((s) => !s.kind && s.rows.some((r) => r.cents > 0));
+	const bills = yearly.map(({ since, ...y }) => {
+		if (!month || since === null) return { ...y, saved: 0, add: 0 };
+		const paid = rows.filter((r) => r.kind === y.name && r.cents < 0).map((r) => index(r.month));
+		const of = (at: number) => saved({ ...y, since, paid: paid.length ? Math.max(...paid) : null }, at);
+		const now = of(index(month));
+		return { ...y, saved: now, add: of(index(month) + 1) - now };
+	});
+	const held = bills.reduce((n, y) => n + y.saved, 0);
+	const add = bills.reduce((n, y) => n + y.add, 0);
+	/* Money in that is not sorted yet could be income, and money out a bill that is due: no transfers before that is known. */
+	const due = bills.some((y) => y.saved === y.amount);
+	const known = !shops.some((s) => !s.kind && (due || s.rows.some((r) => r.cents > 0)));
 	return {
 		month,
 		months,
 		shops,
 		limits: limits.map((l) => ({ ...l, done: month ? spent(l.name, [month]) : 0, usual: usual ? Math.round(spent(l.name, last3) / 3) : null })),
+		bills,
 		shares,
 		missing: ['spending', ...shares.filter((s) => s.goal !== null).map((s) => s.name)].filter((name) => !accounts.some((a) => a.name === name && a.month === month)),
-		plan: month && known ? split(months[0].in, total, balance('spending'), shares.map((s) => ({ ...s, balance: balance(s.name) }))) : null
+		plan: month && known ? split(months[0].in, total + add, balance('spending') - held, shares.map((s) => ({ ...s, balance: balance(s.name) }))) : null
 	};
+}
+
+/* The month the next transfers are for. */
+function upcoming() {
+	const { month } = db.prepare('SELECT MAX(month) AS month FROM statements').get() as { month: string | null };
+	return month ? index(month) + 1 : null;
 }
 
 /* A month's statement replaces the one from before, so the same file twice counts once. */
@@ -59,15 +77,23 @@ function upload(files: { name: string; text: string }[]) {
 			const add = db.prepare('INSERT INTO transactions (account, month, day, text, shop, cents) VALUES (?, ?, ?, ?, ?, ?)');
 			for (const r of rows) add.run(account, month, r.day, r.text, shop(r.text), r.cents);
 		}
+		/* A bill typed before the first statement is saved for from the first transfer on. */
+		db.prepare('UPDATE bills SET since = ? WHERE since IS NULL').run(upcoming());
 	});
 }
 
 function type(text: string) {
 	const line = parse(text);
-	if (!line) throw new Error('try limit food 300, share project 40 or goal emergency 5000');
+	if (!line) throw new Error('try limit food 300, bill insurance 600 june, share project 40 or goal emergency 5000');
 	const { op, name, amount } = line;
-	if (op === 'limit') {
-		if (name === 'income' || name === 'move') throw new Error(`${name} is taken`);
+	if (op === 'limit' || op === 'bill') {
+		const other = db.prepare(`SELECT 1 FROM ${op === 'limit' ? 'bills' : 'limits'} WHERE name = ?`).get(name);
+		if (name === 'income' || name === 'move' || other) throw new Error(`${name} is taken`);
+	}
+	if (op === 'bill') {
+		if (amount) db.prepare('INSERT INTO bills VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET amount = excluded.amount, due = excluded.due').run(name, amount, line.due!, upcoming());
+		else db.prepare('DELETE FROM bills WHERE name = ?').run(name);
+	} else if (op === 'limit') {
 		if (amount) db.prepare('INSERT INTO limits VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET amount = excluded.amount').run(name, amount);
 		else db.prepare('DELETE FROM limits WHERE name = ?').run(name);
 	} else if (op === 'share') {

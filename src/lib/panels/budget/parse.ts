@@ -4,13 +4,18 @@ function cents(s: string) {
 	return m && (m[1] ? -1 : 1) * (Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0')));
 }
 
-/* A typed line: `limit food 300` (cents), `share project 40` (percent) or `goal emergency 5000` (cents), 0 to remove
-   it. Null for anything else. */
+const MONTHS = 'january february march april may june july august september october november december'.split(' ');
+
+/* A typed line: `limit food 300` (cents), `bill insurance 600 june` (cents, and the month from 0), `share project 40`
+   (percent) or `goal emergency 5000` (cents), 0 to remove it. Null for anything else. */
 export function parse(text: string) {
-	const [op, name, value, more] = text.trim().toLowerCase().split(/\s+/);
-	if (!value || more || name.length > 30 || (op !== 'limit' && op !== 'share' && op !== 'goal')) return null;
+	const [op, name, value, month = '', more] = text.trim().toLowerCase().split(/\s+/);
+	if (!value || more || name.length > 30 || (op !== 'limit' && op !== 'bill' && op !== 'share' && op !== 'goal')) return null;
 	const amount = op === 'share' ? Number(value.match(/^(\d{1,3})%?$/)?.[1] ?? -1) : (cents(value) ?? -1);
-	return amount < 0 || (op === 'share' && amount > 100) ? null : { op, name, amount };
+	if (amount < 0 || (op === 'share' && amount > 100)) return null;
+	if (op !== 'bill') return month ? null : { op, name, amount };
+	const due = month.length < 3 ? -1 : MONTHS.findIndex((m) => m.startsWith(month));
+	return due < 0 && (month || amount) ? null : { op, name, amount, due };
 }
 
 /* What a description is remembered by: without the numbers that change from one purchase to the next.
