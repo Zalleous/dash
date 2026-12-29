@@ -1,5 +1,5 @@
 import { db } from '#lib/server/db.ts';
-import { speed, type Speed } from '#lib/speed.ts';
+import { Limited, speed, type Speed } from '#lib/speed.ts';
 
 /* One test per 6-hour slot of the clock (UTC), so a restart never adds one. */
 const SLOT = 6 * 3_600_000;
@@ -9,10 +9,18 @@ const slot = (t: number) => Math.floor(t / SLOT);
 type Row = { ts: number } & (Speed | { down: null; up: null; ping: null });
 const latest = () => db.prepare('SELECT * FROM speedtest ORDER BY ts DESC LIMIT 1').get() as Row | undefined;
 
-/* A failed test is a row without numbers: the line was down, or Cloudflare was. */
+let limited: Limited | null = null;
+const waiting = () => limited !== null && Date.now() < limited.until;
+
+/* A failed test is a row without numbers: the line was down, or Cloudflare was. One that Cloudflare refuses says
+   nothing about the line, so it leaves no row, and none starts before the time it gives. */
 async function measure() {
+	if (waiting()) throw limited;
 	const ts = Date.now();
-	const r = await speed('https://speed.cloudflare.com/__down?bytes=', 'https://speed.cloudflare.com/__up', 1_000_000).catch((e) => console.error('speedtest:', e));
+	const r = await speed('https://speed.cloudflare.com/__down?bytes=', 'https://speed.cloudflare.com/__up', 1_000_000).catch((e) => {
+		if (e instanceof Limited) throw (limited = e);
+		console.error('speedtest:', e);
+	});
 	db.prepare('INSERT INTO speedtest VALUES (?, ?, ?, ?)').run(ts, r?.down ?? null, r?.up ?? null, r?.ping ?? null);
 }
 
@@ -23,7 +31,7 @@ const test = () => (running ??= measure().finally(() => (running = null)));
 export function startSpeedtest() {
 	const g = globalThis as { speedtestTimer?: ReturnType<typeof setInterval> };
 	const due = () => {
-		if (slot(latest()?.ts ?? 0) !== slot(Date.now())) test().catch((e) => console.error('speedtest:', e));
+		if (!waiting() && slot(latest()?.ts ?? 0) !== slot(Date.now())) test().catch((e) => console.error('speedtest:', e));
 	};
 	clearInterval(g.speedtestTimer);
 	g.speedtestTimer = setInterval(due, 60_000).unref();
