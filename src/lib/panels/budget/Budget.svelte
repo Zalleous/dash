@@ -11,32 +11,38 @@
 
 	let { id }: { id: string } = $props();
 	const data = poll<Data<typeof budget>>('/api/budget', 60_000);
-	const limits = $derived(data.data?.limits ?? []);
-	const goals = $derived(data.data?.goals ?? []);
-	const entries = $derived(data.data?.entries ?? []);
-	const none = $derived(!limits.length && !goals.length);
+	const b = $derived(data.data);
+	const limits = $derived(b?.limits ?? []);
+	const unsorted = $derived(b?.shops.filter((s) => !s.kind) ?? []);
+	const kinds = $derived(['income', 'move', ...limits.map((l) => l.name)]);
 
-	/* Whole dollars for the bars, cut toward zero so that `left` never promises more than there is. */
+	/* Whole dollars, cut toward zero so that `left` never promises more than there is; exact() where the cents matter. */
 	const usd = (cents: number) => `${cents <= -100 ? '-' : ''}$${Math.abs(Math.trunc(cents / 100))}`;
 	const exact = (cents: number) => `${cents < 0 ? '-' : ''}$${(Math.abs(cents) / 100).toFixed(2)}`;
-	const share = (r: { done: number; amount: number }) => Math.min(100, Math.max(0, (100 * r.done) / r.amount));
+	const share = (done: number, of: number) => Math.min(100, Math.max(0, (100 * done) / of));
 
 	const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short' });
-	const month = $derived(data.data && monthFormat.format(new Date(`${data.data.month}-01T00:00`)).toLowerCase());
-	const total = $derived(limits.reduce((sum, r) => sum + r.amount, 0));
-	const left = $derived(total - limits.reduce((sum, r) => sum + r.done, 0));
+	/* The name of a YYYY-MM, or of the month n later. */
+	const name = (month: string, n = 0) => monthFormat.format(new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + n)).toLowerCase();
 
 	let text = $state('');
 	let error = $state('');
 	let more = $state(false);
+	let open = $state('');
+	let picker = $state<HTMLInputElement>();
 	const send = (body: object) => post('budget', body).then(data.reload);
-	const run = (body: object, then: string) => send(body).then(() => ((text = then), (error = '')), (e) => (error = msg(e)));
+	const run = (body: object) => send(body).then(() => (error = ''), (e) => (error = msg(e)));
+	const type = () => send({ text }).then(() => (text = error = ''), (e) => (error = msg(e)));
+	async function upload(files: FileList | null | undefined) {
+		if (files?.length) await run({ files: await Promise.all([...files].map(async (f) => ({ name: f.name, text: await f.text() }))) });
+		/* So that the same file can be picked again. */
+		if (picker) picker.value = '';
+	}
 
-	/* Ctrl+K takes the same lines. Spending shows up only for a name that exists, so `3 eggs` stays a todo. */
+	/* Ctrl+K takes the same lines. */
 	commands((q) => {
 		const line = parse(q);
-		if (!line || (line.op === 'spend' && ![...limits, ...goals].some((r) => r.name === line.name))) return [];
-		return [{ label: `budget: ${q}`, hint: line.op, run: () => send({ text: q }) }];
+		return line ? [{ label: `budget: ${q}`, hint: line.op, run: () => send({ text: q }) }] : [];
 	});
 
 	/* The empty state's drawing (Empty.svelte). */
@@ -50,58 +56,102 @@
 `;
 </script>
 
-<Panel {id} attention={limits.some((r) => r.done > r.amount)} facts={[['left', limits.length ? `${usd(left)} / ${usd(total).slice(1)}` : null], ['month', month]]}>
-	{#if data.data}
-		{#if none}<Empty drawing={DRAWING} text="type limit food 200, or goal wheels 2000" />{/if}
+<Panel {id} attention={limits.some((l) => l.done > l.amount)} facts={b?.month ? [['in', usd(b.months[0].in)], ['out', usd(b.months[0].out)]] : []}>
+	{#if b}
+		<!-- svelte-ignore a11y_no_static_element_interactions (the upload button does the same) -->
+		<div class="body" ondragover={(e) => e.preventDefault()} ondrop={(e) => (e.preventDefault(), upload(e.dataTransfer?.files))}>
+			{#if !b.month && !limits.length && !b.shares.length}<Empty drawing={DRAWING} text="drop a bank statement here, or type limit food 300" />{/if}
 
-		<div class="rows">
-			{#each limits as r (r.name)}
-				{@const over = r.done - r.amount}
-				<div class="row" class:bad={over > 0} title="{exact(r.done)} of {exact(r.amount)} spent">
-					<span class="name">{#if over > 0}<span aria-hidden="true">✱&nbsp;</span>{/if}{r.name}</span>
-					<Gauge value={share(r)} />
-					<span>{over > 0 ? `${exact(over)} over` : `${usd(-over)} left`}</span>
-				</div>
-			{/each}
-			{#if goals.length}<div class="label">goals</div>{/if}
-			{#each goals as r (r.name)}
-				<div class="row" title="{exact(r.done)} of {exact(r.amount)} saved">
-					<span class="name">{r.name}</span>
-					<Gauge value={share(r)} />
-					<span>{usd(r.done)} / {usd(r.amount).slice(1)}</span>
-				</div>
-			{/each}
+			<div class="rows">
+				{#if b.month && limits.length}<div class="label">spent in {name(b.month)}</div>{/if}
+				{#each limits as l (l.name)}
+					{@const over = l.done - l.amount}
+					<div class="row" class:bad={over > 0} title="{exact(l.done)} of {exact(l.amount)} spent">
+						<span class="name">{#if over > 0}<span aria-hidden="true">✱&nbsp;</span>{/if}{l.name}</span>
+						<Gauge value={share(l.done, l.amount)} />
+						<span>{over > 0 ? `${exact(over)} over` : `${usd(-over)} left`}</span>
+					</div>
+					{#if l.usual !== null && Math.abs(l.usual - l.amount) > l.amount / 4}<div class="hint">usually {usd(l.usual)}, the limit is {usd(l.amount)}</div>{/if}
+				{/each}
+
+				{#if b.month}
+					<div class="label">move for {name(b.month, 1)}</div>
+					{#if b.plan}
+						<div class="row">
+							<span class="name">spending</span>
+							<span class="hint" title="The limits together, minus what is still in the account">{usd(b.plan.limits)} - {exact(b.plan.left)} left</span>
+							<span>{exact(b.plan.spending)}</span>
+						</div>
+						{#each b.plan.parts as p (p.name)}
+							<div class="row">
+								<span class="name">{p.name}</span>
+								{#if p.goal}<span title="{exact(p.balance)} of {exact(p.goal)}"><Gauge value={share(p.balance, p.goal)} /></span>{:else}<span class="hint">{p.pct}%</span>{/if}
+								<span>{exact(p.cents)}</span>
+							</div>
+						{/each}
+						<div class="row">
+							<span class="name">main</span>
+							<span class="hint">{b.plan.stays < 0 ? 'income is short by' : 'keeps'}</span>
+							<span>{exact(Math.abs(b.plan.stays))}</span>
+						</div>
+					{:else}
+						<div class="hint">sort the money that came in first</div>
+					{/if}
+					{#if b.missing.length}<div class="hint">no {name(b.month)} statement for {b.missing.join(', ')}</div>{/if}
+				{:else}
+					{#each b.shares as s (s.name)}
+						<div class="row"><span class="name">{s.name}</span><span class="hint">{s.goal ? `until ${usd(s.goal)}` : ''}</span><span>{s.pct}%</span></div>
+					{/each}
+				{/if}
+			</div>
+
+			<form onsubmit={(e) => (e.preventDefault(), type())}>
+				<span aria-hidden="true">+</span>
+				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a share or a goal" title="limit food 300, share project 40 (percent), goal emergency 5000. 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
+				<button type="button" onclick={() => picker?.click()} title="Wealthsimple monthly statements, as CSV. You can also drop them on this panel.">upload</button>
+				<input bind:this={picker} type="file" accept=".csv" multiple hidden onchange={(e) => upload(e.currentTarget.files)} />
+			</form>
+			{#if error}<div class="err" role="alert">{error}</div>{/if}
+
+			{#if b.shops.length}
+				<div class="label">{unsorted.length ? `${unsorted.length} to sort` : 'all sorted'}</div>
+				<ul>
+					{#each more ? b.shops : unsorted as s (s.name)}
+						<li>
+							<button class="shop" aria-expanded={open === s.name} onclick={() => (open = open === s.name ? '' : s.name)}>
+								<span class="amount">{exact(s.cents)}</span>
+								<span class="name">{s.name}</span>
+								<span class="muted">{s.kind ?? '?'}</span>
+							</button>
+							{#if open === s.name}
+								<div class="hint">{s.rows.map((r) => `${r.day.slice(8)}: ${exact(r.cents)}`).join(', ')}</div>
+								<div class="kinds">
+									{#each kinds as kind (kind)}
+										<button class:on={s.kind === kind} aria-pressed={s.kind === kind} title={kind === 'move' ? 'Between your own accounts: neither spent nor earned' : undefined} onclick={() => run({ shop: s.name, kind }).then(() => (open = ''))}>{kind}</button>
+									{/each}
+								</div>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+				{#if b.shops.length > unsorted.length}<button class="more" onclick={() => (more = !more)}>{more ? 'less' : `+${b.shops.length - unsorted.length} sorted`}</button>{/if}
+			{/if}
+
+			{#if b.months.length > 1}
+				<div class="label">before</div>
+				{#each b.months.slice(1) as m (m.month)}
+					<div class="past" title={m.month}><span>{name(m.month)}</span><span>in {usd(m.in)}</span><span>out {usd(m.out)}</span></div>
+				{/each}
+			{/if}
 		</div>
-
-		<form onsubmit={(e) => (e.preventDefault(), run({ text }, ''))}>
-			<span aria-hidden="true">+</span>
-			<input bind:value={text} placeholder={none ? 'limit food 200' : '12.50 food lunch'} aria-label="Add spending, a limit or a goal" title="12.50 food lunch, limit food 200, goal wheels 2000. An amount of 0 removes a limit or a goal." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
-		</form>
-		{#if error}<div class="err">{error}</div>{/if}
-
-		<ul>
-			{#each more ? entries : entries.slice(0, 5) as e (e.id)}
-				{@const line = `${(e.cents / 100).toFixed(2)} ${e.name} ${e.note}`.trim()}
-				<li>
-					<span class="day">{e.day.slice(8)}</span>
-					<span class="amount">{exact(e.cents)}</span>
-					<span class="note">{e.name} <span class="muted">{e.note}</span></span>
-					<!-- Takes the line back into the field, to fix and enter again, or to leave out. -->
-					<button onclick={() => run({ op: 'drop', id: e.id }, line)} aria-label="Take back {line}" title="Take back">×</button>
-				</li>
-			{/each}
-		</ul>
-		{#if entries.length > 5}<button class="more" onclick={() => (more = !more)}>{more ? 'less' : `+${entries.length - 5} more`}</button>{/if}
 	{:else}
 		<Status p={data} />
 	{/if}
 </Panel>
 
 <style>
-	.rows,
-	ul,
-	form,
-	.more {
+	.body {
+		min-height: 100%;
 		font-family: var(--font-data);
 		font-size: 0.75rem;
 	}
@@ -128,17 +178,28 @@
 		color: var(--signal);
 	}
 
-	.name,
-	.note {
+	.name {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.label {
-		grid-column: 1 / -1;
-		margin-top: 0.4rem;
+	.label,
+	.hint {
 		color: var(--mute);
+	}
+
+	.label {
+		margin-top: 0.4rem;
+	}
+
+	.label:first-child {
+		margin-top: 0;
+	}
+
+	.rows > .label,
+	.rows > .hint {
+		grid-column: 1 / -1;
 	}
 
 	form {
@@ -161,29 +222,40 @@
 	}
 
 	li {
-		display: flex;
-		align-items: baseline;
-		gap: 0.6rem;
 		padding: 0.15rem 0;
 		border-bottom: 1px solid var(--track);
 	}
 
-	.day {
-		color: var(--mute);
+	.shop {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		gap: 0.6rem;
+		padding: 0;
+		border: 0;
+		text-align: left;
 	}
 
-	.amount {
-		min-width: 7ch;
-		text-align: right;
-	}
-
-	.note {
+	.shop .name {
 		flex: 1;
 	}
 
-	li button {
-		padding: 0 0.4rem;
-		border-color: transparent;
+	.amount {
+		min-width: 8ch;
+		text-align: right;
+	}
+
+	.kinds {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.3rem;
+		margin: 0.3rem 0;
+	}
+
+	.past {
+		display: grid;
+		grid-template-columns: 4ch 1fr 1fr;
+		gap: 0.6rem;
 	}
 
 	.more {

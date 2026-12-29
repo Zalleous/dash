@@ -26,7 +26,7 @@ The screenshots use made-up data. On a phone the tiles stack: [phone screenshot]
 | uptime / 24h | The last 24 hours of checks, as one strip for all services, plus a row for each service that failed one | `links.json`; Proxmox keys for the guests |
 | omnivox | The next class, work due soon, unread MIO and each course's grade, from the saved reads of an Omnivox reader that serves `/api/dash` | `OMNIVOX_URL`, `OMNIVOX_TOKEN` |
 | speedtest | The internet line from the server, tested every 6 hours: the last result and a week of down and up, with a button for a test now. A second button tests the device you are on, against dash. | Nothing (speed.cloudflare.com, no key). A test moves up to 120 MB, about 15 GB a month in all. |
-| budget | A limit per category for the month, savings goals, and the month's entries. Typed as `12.50 food lunch`, `limit food 200` or `goal wheels 2000`, here or in Ctrl+K; an amount of 0 removes a limit or a goal. | Nothing |
+| budget | The month from your bank: upload Wealthsimple's monthly statements (CSV) and it shows what each limit took and how much to move to each account for the next month. See [Budget](#budget). | Nothing |
 | agents | The Claude Code chats at work and the agents under each one: working, quiet or needing you, and on what | `CREW_URL`, `CREW_TOKEN` |
 | run | A milestone run: each milestone's progress, the tasks of the active ones, what the others wait for | `CREW_URL`, `CREW_TOKEN` |
 | usage | Cost and time per milestone, the run's total, and until when a usage limit pauses it | `CREW_URL`, `CREW_TOKEN` |
@@ -56,7 +56,7 @@ npm run build
 npm start
 ```
 
-The board is at http://localhost:3000. Settings, presets, the timer, the budget, and the uptime and speed test
+The board is at http://localhost:3000. Settings, presets, the timer, the budget with its bank transactions, and the uptime and speed test
 history are kept in `dash.db` (`DB_PATH`).
 
 ### With Docker
@@ -264,9 +264,25 @@ section whose heading starts `## ` and contains "Work Log". dash does not create
 Each `.md` file in `VAULT_PROJECTS` is a project for the focus timer. Files whose names start with `_archived_` are
 left out.
 
+### Budget
+
+It needs one account named `Main`, where the income arrives, and one named `Spending`. Dash knows an account by its
+nickname, which Wealthsimple puts in the file's name, so keep the names the files came with.
+
+1. Type your rules, in the panel or in Ctrl+K. An amount of 0 removes one.
+   - `limit food 300`: what a category may take in a month.
+   - `share project 40`: the percent of what is left after the limits that goes to the account `Project`.
+   - `goal emergency 5000`: the account `Emergency` gets its share up to that balance, then the others split it.
+2. After the month, download each account's monthly statement as CSV and drop the files on the panel. Uploading a month
+   again replaces it.
+3. Sort each new shop once: `income`, `move` (between your own accounts) or a limit. Dash remembers it.
+
+The panel then shows the transfers. Spending is filled up to the sum of the limits, the shares split the rest of the
+month's income, and Main keeps what remains. An account with a goal needs its statement too, for its balance.
+
 ## Security
 
-dash has no login. Anyone who can reach it can read everything it shows, the budget too, and can write to your vault, because it
+dash has no login. Anyone who can reach it can read everything it shows, your bank transactions too, and can write to your vault, because it
 writes through `GITEA_TOKEN`. Run it on a trusted LAN, or behind a reverse proxy that asks for a login.
 
 ## Behind a proxy, and private CAs

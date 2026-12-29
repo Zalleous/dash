@@ -201,9 +201,14 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
   failed one. Down and up are two charts, each on its own scale from 0, never one chart with two scales. A slot with
   several tests shows the lowest. Hover a column for its time and value.
 - The device test is the link from this browser to dash. Its result is not kept.
-- budget has a gauge per limit, with what is left, then one per goal, with what is saved. Over a limit, the row is red
-  with `✱` and says by how much. Limits count the month, goals count everything.
-- An entry is a typed line. `×` takes one back and puts its line in the field, to fix and enter again.
+- budget shows the last month that has a statement. First a gauge per limit, with what is left. Over a limit, the row is
+  red with `✱` and says by how much. When the average of three sorted months is more than a quarter off a limit, a muted
+  line says so.
+- Then the transfers for the next month, one row per account, to the cent. An account with a goal has a gauge of its
+  balance, the others their percent. They wait until all money in is sorted, since it could be income.
+- A typed line sets a limit, a share or a goal. Statements come in by the `upload` button or a drop on the panel.
+- Shops to sort come last. A click opens one: its days and a row of buttons, one per kind. The sorted ones fold away
+  under `+n sorted`.
 
 ## The board (src/lib/Board.svelte, src/lib/server/sources/presets.ts)
 

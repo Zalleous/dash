@@ -23,8 +23,11 @@ db.exec(`
 	CREATE TABLE IF NOT EXISTS presets (name TEXT PRIMARY KEY, pos INTEGER NOT NULL, layout TEXT NOT NULL);
 	CREATE TABLE IF NOT EXISTS panels (id TEXT PRIMARY KEY, kind TEXT NOT NULL, settings TEXT NOT NULL);
 	CREATE TABLE IF NOT EXISTS speedtest (ts INTEGER PRIMARY KEY, down REAL, up REAL, ping REAL);
-	CREATE TABLE IF NOT EXISTS budget (name TEXT PRIMARY KEY, goal INTEGER NOT NULL, amount INTEGER NOT NULL);
-	CREATE TABLE IF NOT EXISTS spending (id INTEGER PRIMARY KEY, day TEXT NOT NULL, cents INTEGER NOT NULL, name TEXT NOT NULL, note TEXT NOT NULL);
+	CREATE TABLE IF NOT EXISTS limits (name TEXT PRIMARY KEY, amount INTEGER NOT NULL);
+	CREATE TABLE IF NOT EXISTS shares (name TEXT PRIMARY KEY, pct INTEGER NOT NULL, goal INTEGER);
+	CREATE TABLE IF NOT EXISTS shops (shop TEXT PRIMARY KEY, kind TEXT NOT NULL);
+	CREATE TABLE IF NOT EXISTS statements (account TEXT NOT NULL, month TEXT NOT NULL, name TEXT NOT NULL, balance INTEGER NOT NULL, PRIMARY KEY (account, month));
+	CREATE TABLE IF NOT EXISTS transactions (account TEXT NOT NULL, month TEXT NOT NULL, day TEXT NOT NULL, text TEXT NOT NULL, shop TEXT NOT NULL, cents INTEGER NOT NULL);
 `);
 
 /* Glance, the preset every load opens on: the panels for a look in passing (all but the kinds whose meta says

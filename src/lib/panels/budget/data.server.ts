@@ -1,37 +1,91 @@
-import { parse } from '#lib/panels/budget/parse.ts';
-import { db } from '#lib/server/db.ts';
-import { isoDay } from '#lib/time.ts';
+import { parse, shop, statement } from '#lib/panels/budget/parse.ts';
+import { split } from '#lib/panels/budget/plan.ts';
+import { db, tx } from '#lib/server/db.ts';
 
-/* Amounts are whole cents. A limit counts this month's spending, a goal everything ever put towards it. */
+const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
+
+/* The last month with a statement, and the transfers for the one after it. Amounts are whole cents. A shop's kind is
+   income, move (between the user's own accounts, so neither spent nor earned) or the name of a limit. */
 export async function budget() {
-	const month = isoDay().slice(0, 7);
-	const rows = db
-		.prepare('SELECT b.name, b.goal, b.amount, COALESCE(SUM(s.cents), 0) AS done FROM budget b LEFT JOIN spending s ON s.name = b.name AND (b.goal OR s.day >= ?) GROUP BY b.name ORDER BY b.rowid')
-		.all(month) as { name: string; goal: number; amount: number; done: number }[];
-	const entries = db.prepare('SELECT * FROM spending WHERE day >= ? ORDER BY id DESC').all(month) as { id: number; day: string; cents: number; name: string; note: string }[];
-	return { month, limits: rows.filter((r) => !r.goal), goals: rows.filter((r) => r.goal), entries };
+	const limits = db.prepare('SELECT name, amount FROM limits ORDER BY rowid').all() as { name: string; amount: number }[];
+	const shares = db.prepare('SELECT name, pct, goal FROM shares ORDER BY rowid').all() as { name: string; pct: number; goal: number | null }[];
+	/* SQLite takes the other columns from the row that holds the MAX. */
+	const accounts = db.prepare('SELECT account, name, MAX(month) AS month, balance FROM statements GROUP BY account').all() as { account: string; name: string; month: string; balance: number }[];
+	const balance = (name: string) => accounts.find((a) => a.name === name)?.balance ?? 0;
+
+	const kinds = new Set(['income', 'move', ...limits.map((l) => l.name)]);
+	/* An account with a share is money set aside: only its balance counts. */
+	const aside = new Set(accounts.filter((a) => shares.some((s) => s.name === a.name)).map((a) => a.account));
+	const rows = (db.prepare('SELECT r.account, r.month, r.day, r.shop, r.cents, k.kind FROM transactions r LEFT JOIN shops k USING (shop) ORDER BY r.rowid').all() as { account: string; month: string; day: string; shop: string; cents: number; kind: string | null }[])
+		.filter((r) => !aside.has(r.account))
+		.map((r) => ({ ...r, kind: r.kind && kinds.has(r.kind) ? r.kind : null }));
+
+	const months = (db.prepare('SELECT DISTINCT month FROM statements ORDER BY month DESC LIMIT 12').all() as { month: string }[]).map(({ month }) => {
+		const its = rows.filter((r) => r.month === month);
+		return { month, in: sum(its.filter((r) => r.kind === 'income')), out: -sum(its.filter((r) => r.kind !== 'income' && r.kind !== 'move' && (r.kind || r.cents < 0))) };
+	});
+	const month = months[0]?.month ?? null;
+	const spent = (name: string, among: string[]) => -sum(rows.filter((r) => r.kind === name && among.includes(r.month)));
+	const last3 = months.slice(0, 3).map((m) => m.month);
+	/* What a limit usually takes is only known once its months are sorted. */
+	const usual = last3.length === 3 && !rows.some((r) => !r.kind && last3.includes(r.month));
+
+	const shops = Object.entries(Object.groupBy(rows.filter((r) => r.month === month), (r) => r.shop))
+		.map(([name, its = []]) => ({ name, kind: its[0].kind, cents: sum(its), rows: its.map(({ day, cents }) => ({ day, cents })) }))
+		.sort((a, b) => Number(!!a.kind) - Number(!!b.kind) || Math.abs(b.cents) - Math.abs(a.cents));
+	const total = limits.reduce((n, l) => n + l.amount, 0);
+	/* Money in that is not sorted yet could be income: no transfers before that is known. */
+	const known = !shops.some((s) => !s.kind && s.rows.some((r) => r.cents > 0));
+	return {
+		month,
+		months,
+		shops,
+		limits: limits.map((l) => ({ ...l, done: month ? spent(l.name, [month]) : 0, usual: usual ? Math.round(spent(l.name, last3) / 3) : null })),
+		shares,
+		missing: ['spending', ...shares.filter((s) => s.goal !== null).map((s) => s.name)].filter((name) => !accounts.some((a) => a.name === name && a.month === month)),
+		plan: month && known ? split(months[0].in, total, balance('spending'), shares.map((s) => ({ ...s, balance: balance(s.name) }))) : null
+	};
+}
+
+/* A month's statement replaces the one from before, so the same file twice counts once. */
+function upload(files: { name: string; text: string }[]) {
+	const all = files.map((f) => statement(String(f.name), String(f.text)));
+	tx(() => {
+		for (const { account, name, month, rows, balance } of all) {
+			/* A month without a row has no balance either: it is still the one from before. */
+			const before = db.prepare('SELECT balance FROM statements WHERE account = ? AND month < ? ORDER BY month DESC').get(account, month) as { balance: number } | undefined;
+			db.prepare('INSERT OR REPLACE INTO statements (account, month, name, balance) VALUES (?, ?, ?, ?)').run(account, month, name, balance ?? before?.balance ?? 0);
+			db.prepare('DELETE FROM transactions WHERE account = ? AND month = ?').run(account, month);
+			const add = db.prepare('INSERT INTO transactions (account, month, day, text, shop, cents) VALUES (?, ?, ?, ?, ?, ?)');
+			for (const r of rows) add.run(account, month, r.day, r.text, shop(r.text), r.cents);
+		}
+	});
+}
+
+function type(text: string) {
+	const line = parse(text);
+	if (!line) throw new Error('try limit food 300, share project 40 or goal emergency 5000');
+	const { op, name, amount } = line;
+	if (op === 'limit') {
+		if (name === 'income' || name === 'move') throw new Error(`${name} is taken`);
+		if (amount) db.prepare('INSERT INTO limits VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET amount = excluded.amount').run(name, amount);
+		else db.prepare('DELETE FROM limits WHERE name = ?').run(name);
+	} else if (op === 'share') {
+		if (name === 'main') throw new Error('main keeps what the others leave');
+		if (name === 'spending') throw new Error('spending gets its limits');
+		const { others } = db.prepare('SELECT COALESCE(SUM(pct), 0) AS others FROM shares WHERE name <> ?').get(name) as { others: number };
+		if (others + amount > 100) throw new Error(`only ${100 - others}% is free`);
+		if (amount) db.prepare('INSERT INTO shares (name, pct) VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET pct = excluded.pct').run(name, amount);
+		else db.prepare('DELETE FROM shares WHERE name = ?').run(name);
+	} else if (!db.prepare('UPDATE shares SET goal = ? WHERE name = ?').run(amount || null, name).changes) {
+		throw new Error(`no share for ${name} yet: add it with share ${name} 20`);
+	}
 }
 
 export async function budgetAction(body: Record<string, unknown>) {
-	if (body.op === 'drop') {
-		db.prepare('DELETE FROM spending WHERE id = ?').run(Number(body.id));
-		return budget();
-	}
-	const line = parse(String(body.text ?? '').slice(0, 200));
-	if (!line) throw new Error('try 12.50 food lunch, limit food 200 or goal wheels 2000');
-	const { op, name, cents, note } = line;
-	if (op === 'spend') {
-		/* An unknown name is most likely a typo. */
-		if (!db.prepare('SELECT 1 FROM budget WHERE name = ?').get(name)) throw new Error(`no ${name} yet: add it with limit ${name} 200 or goal ${name} 2000`);
-		db.prepare('INSERT INTO spending (day, cents, name, note) VALUES (?, ?, ?, ?)').run(isoDay(), cents, name, note);
-		return budget();
-	}
-	/* Removing a limit or a goal keeps its entries: setting it again brings them back. */
-	const goal = Number(op === 'goal');
-	const { changes } = cents
-		? db.prepare('INSERT INTO budget VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET amount = excluded.amount WHERE goal = excluded.goal').run(name, goal, cents)
-		: db.prepare('DELETE FROM budget WHERE name = ? AND goal = ?').run(name, goal);
-	if (!changes) throw new Error(cents ? `${name} is already a ${goal ? 'limit' : 'goal'}` : `no ${op} named ${name}`);
+	if (Array.isArray(body.files)) upload(body.files);
+	else if (body.shop) db.prepare('INSERT OR REPLACE INTO shops VALUES (?, ?)').run(String(body.shop), String(body.kind));
+	else type(String(body.text ?? '').slice(0, 200));
 	return budget();
 }
 
