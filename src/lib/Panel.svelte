@@ -161,10 +161,13 @@
 	}
 
 	/* The body is a container named tile, so a view's CSS can ask its size: @container tile (…). A tile's height is
-	   fixed, so height queries work too, except on the phone (Board.svelte). */
+	   fixed, so height queries work too, except on the phone (Board.svelte). It reaches over the panel's right
+	   padding, so that a scrollbar drawn on top of the content (Firefox, WebKit) never covers the numbers. */
 	.body {
 		flex: 1;
 		min-height: 0;
+		margin-right: -1rem;
+		padding-right: 1rem;
 		overflow: auto;
 		container: tile / size;
 	}
@@ -302,6 +305,8 @@
 	}
 
 	.bare .body {
+		margin-right: 0;
+		padding-right: 0;
 		container-type: inline-size;
 	}
 
