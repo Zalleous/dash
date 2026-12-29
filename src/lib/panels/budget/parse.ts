@@ -27,26 +27,26 @@ export const shop = (text: string) => {
 	return all.replace(/\*\S*\d\S*|#\d+|[^\s\d]*(?:\d[^\s\d]*){3}\S*/g, '').replace(/\s+/g, ' ').trim() || all;
 };
 
-const HEADER = 'date,transaction,description,amount,balance,currency';
+const COLUMNS = ['transaction_date', 'account_name', 'transaction_type', 'transaction_sub_type', 'status', 'payee', 'amount', 'currency'];
 const fields = (line: string) => [...line.matchAll(/(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => m[1]?.replaceAll('""', '"') ?? m[2]);
 
-/* Wealthsimple's monthly statement as CSV. The account's name, its id and the month are only in the file's name. Throws
-   on anything unexpected, also when the balances do not add up: a skipped row would make the transfers wrong. */
-export function statement(file: string, text: string) {
-	const bad = (why: string) => new Error(`${file}: ${why}`);
-	const [, name, account, month] = file.match(/^(.+)-monthly-statement-transactions-([a-z0-9]+)-(\d{4}-\d\d)-\d\d\b.*\.csv$/i) ?? [];
-	const [head, ...lines] = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
-	if (!name || fields(head).join() !== HEADER) throw bad('not a Wealthsimple monthly statement (keep the file name it came with)');
-	let balance: number | null = null;
-	const rows = lines.map((line, i) => {
-		const [day, , description, amount, after, currency, ...rest] = fields(line);
-		const n = cents(amount ?? '');
-		const b = cents(after ?? '');
-		if (n === null || b === null || rest.length || !/^\d{4}-\d\d-\d\d$/.test(day) || !day.startsWith(month)) throw bad(`cannot read line ${i + 2}`);
-		if (currency !== 'CAD') throw bad(`line ${i + 2} is not in CAD`);
-		if (balance !== null && balance + n !== b) throw bad(`the balance is off at line ${i + 2}`);
-		balance = b;
-		return { day, text: description, cents: n };
+/* Wealthsimple's activity export of the chequing accounts, for any period. Throws on anything unexpected: a row that is
+   missed would make the transfers wrong. `left` counts the rows that are not completed, which are not in `rows`. */
+export function activities(csv: string) {
+	/* A note can hold a line break, so a line only ends outside quotes. */
+	const [head = [], ...lines] = (csv.replace(/^\uFEFF/, '').match(/(?:"[^"]*"|[^"\r\n])+/g) ?? []).map(fields);
+	if (head.includes('net_cash_amount')) throw new Error('this is the export of an investment account: pick only the chequing accounts');
+	if (COLUMNS.some((c) => !head.includes(c))) throw new Error('not a Wealthsimple activity export');
+	if (lines.length >= 1000) throw new Error('Wealthsimple stops at 1000 rows, so some can be missing: export from a later day');
+	const rows = lines.flatMap((line, i) => {
+		const row = Object.fromEntries(head.map((name, n) => [name, line[n]]));
+		if (line.length !== head.length) throw new Error(`cannot read line ${i + 2}`);
+		if (row.status !== 'Completed') return [];
+		const account = row.account_name.trim().toLowerCase().replace(/[\s_]+/g, '-');
+		const n = cents(row.amount);
+		if (n === null || !account || !/^\d{4}-\d\d-\d\d$/.test(row.transaction_date)) throw new Error(`cannot read line ${i + 2}`);
+		if (row.currency !== 'CAD') throw new Error(`line ${i + 2} is not in CAD`);
+		return [{ account, day: row.transaction_date, text: row.payee || `${row.transaction_type} ${row.transaction_sub_type}`.trim(), cents: n }];
 	});
-	return { account: account.toUpperCase(), name: name.trim().toLowerCase().replace(/[\s_]+/g, '-'), month, rows, balance: balance as number | null };
+	return { rows, left: lines.length - rows.length };
 }

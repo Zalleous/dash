@@ -27,6 +27,7 @@
 		const times = b?.shares.find((s) => s.name === name)?.times;
 		return times ? ` (${times}x)` : '';
 	};
+	const short = $derived(b?.accounts.filter((a) => a.short).map((a) => a.name) ?? []);
 	const unsorted = $derived(b?.shops.filter((s) => !s.kind) ?? []);
 	const kinds = $derived(['income', 'move', ...limits.map((l) => l.name), ...bills.map((y) => y.name)]);
 
@@ -42,16 +43,19 @@
 
 	let text = $state('');
 	let error = $state('');
+	let note = $state('');
 	let more = $state(false);
 	let open = $state('');
 	/* The account that shows its months and rows, by its place in the list. */
 	let look = $state(-1);
 	let picker = $state<HTMLInputElement>();
-	const send = (body: object) => post('budget', body).then(data.reload);
+	const send = (body: object) => post('budget', body).then(({ left }) => ((note = left ? `${left} not completed yet, left out` : ''), data.reload()));
 	const run = (body: object) => send(body).then(() => (error = ''), (e) => (error = msg(e)));
 	const type = () => send({ text }).then(() => (text = error = ''), (e) => (error = msg(e)));
 	async function upload(files: FileList | null | undefined) {
-		if (files?.length) await run({ files: await Promise.all([...files].map(async (f) => ({ name: f.name, text: await f.text() }))) });
+		note = '';
+		if (files && files.length > 1) error = 'one file at a time: pick all your accounts in one export';
+		else if (files?.length) await run({ csv: await files[0].text() });
 		/* So that the same file can be picked again. */
 		if (picker) picker.value = '';
 	}
@@ -77,7 +81,7 @@
 	{#if b}
 		<!-- svelte-ignore a11y_no_static_element_interactions (the upload button does the same) -->
 		<div class="body" ondragover={(e) => e.preventDefault()} ondrop={(e) => (e.preventDefault(), upload(e.dataTransfer?.files))}>
-			{#if !b.month && !limits.length && !bills.length && !b.shares.length}<Empty drawing={DRAWING} text="drop a bank statement here, or type limit food 300" />{/if}
+			{#if !b.month && !limits.length && !bills.length && !b.shares.length}<Empty drawing={DRAWING} text="drop a bank export here, or type limit food 300" />{/if}
 
 			<div class="rows">
 				{#if b.month && limits.length}<div class="label">spent in {name(b.month)}</div>{/if}
@@ -131,10 +135,12 @@
 							<span class="hint">{b.plan.stays < 0 ? 'income is short by' : 'keeps'}</span>
 							<span>{exact(Math.abs(b.plan.stays))}</span>
 						</div>
+					{:else if short.length}
+						<div class="hint">{short.join(' and ')} held money before this export: type value {short[0]} and its balance in the app</div>
 					{:else}
 						<div class="hint">{unsorted.some((s) => s.rows.some((r) => r.cents > 0)) ? 'sort the money that came in first' : 'sort the rest first, a bill that is due may be in it'}</div>
 					{/if}
-					{#if b.missing.length}<div class="hint">no {name(b.month)} statement for {b.missing.join(', ')}</div>{/if}
+					{#if b.missing.length}<div class="hint">no {name(b.month)} rows for {b.missing.join(', ')}: in the export?</div>{/if}
 
 					<div class="label">held at the end of {name(b.month)}</div>
 					{#each b.accounts as a, i (i)}
@@ -157,11 +163,12 @@
 
 			<form onsubmit={(e) => (e.preventDefault(), type())}>
 				<span aria-hidden="true">+</span>
-				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a bill, a share, a goal or a value" title="limit food 300, bill insurance 600 june (once a year), share project 40 (percent), goal emergency 5000 or 6x (months of spending), value investments 1250 (what it is worth now). 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
-				<button type="button" onclick={() => picker?.click()} title="Wealthsimple monthly statements, as CSV. You can also drop them on this panel.">upload</button>
-				<input bind:this={picker} type="file" accept=".csv" multiple hidden onchange={(e) => upload(e.currentTarget.files)} />
+				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a bill, a share, a goal or a value" title="limit food 300, bill insurance 600 june (once a year), share project 40 (percent), goal emergency 5000 or 6x (months of spending), value investments 1250 (what an account holds now). 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
+				<button type="button" onclick={() => picker?.click()} title="Wealthsimple's activity export of all your chequing accounts, as CSV. You can also drop it on this panel.">upload</button>
+				<input bind:this={picker} type="file" accept=".csv" hidden onchange={(e) => upload(e.currentTarget.files)} />
 			</form>
 			{#if error}<div class="err" role="alert">{error}</div>{/if}
+			{#if note}<div class="hint" role="status">{note}</div>{/if}
 
 			{#if b.shops.length}
 				<div class="label">{unsorted.length ? `${unsorted.length} to sort` : 'all sorted'}</div>

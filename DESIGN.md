@@ -201,7 +201,7 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
   failed one. Down and up are two charts, each on its own scale from 0, never one chart with two scales. A slot with
   several tests shows the lowest. Hover a column for its time and value.
 - The device test is the link from this browser to dash. Its result is not kept.
-- budget shows the last month that has a statement. First a gauge per limit, with what is left. Over a limit, the row is
+- budget shows the last month that was uploaded. First a gauge per limit, with what is left. Over a limit, the row is
   red with `✱` and says by how much. When the average of three sorted months is more than a quarter off a limit, a muted
   line says so.
 - Then a gauge per yearly bill: what Spending holds for it, of how much. A muted line says when it is due and what the
@@ -209,10 +209,12 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
 - Then what a month is expected to cost: the limits together and a twelfth of each yearly bill.
 - Then the transfers for the next month, one row per account, to the cent. An account with a goal has a gauge of its
   balance and a muted line with both amounts, the others their percent. They wait until all money in is sorted, since
-  it could be income, and once a bill is due, until everything is.
+  it could be income, and once a bill is due, until everything is. They also wait while an account comes out below $0: the
+  export has no balances, so what it held before is typed once.
 - Then what each account holds at the end of the month, with what came in and went out. A click opens its rows and the
   balances of the months before. A typed value shows its change instead: it has no rows.
-- A typed line sets a limit, a bill, a share, a goal or a value. Statements come in by the `upload` button or a drop on the panel.
+- A typed line sets a limit, a bill, a share, a goal or a value. The export comes in by the `upload` button or a drop on
+  the panel.
 - Shops to sort come last. A click opens one: its days and a row of buttons, one per kind. The sorted ones fold away
   under `+n sorted`.
 
