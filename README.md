@@ -275,6 +275,7 @@ nickname, which Wealthsimple puts in the file's name, so keep the names the file
      month's transfer and kept there, so that all of it is there in June.
    - `share project 40`: the percent of what is left after the limits that goes to the account `Project`.
    - `goal emergency 5000`: the account `Emergency` gets its share up to that balance, then the others split it.
+     `goal emergency 6x` is 6 months of spending instead, and follows your limits and bills.
    - `value investments 1250`: what an account without a readable statement is worth, for the last month you uploaded.
 2. After the month, download each account's monthly statement as CSV and drop the files on the panel. Uploading a month
    again replaces it.

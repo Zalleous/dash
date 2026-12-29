@@ -9,7 +9,12 @@ const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0)
 export async function budget() {
 	const limits = db.prepare('SELECT name, amount FROM limits ORDER BY rowid').all() as { name: string; amount: number }[];
 	const yearly = db.prepare('SELECT name, amount, due, since FROM bills ORDER BY rowid').all() as { name: string; amount: number; due: number; since: number | null }[];
-	const shares = db.prepare('SELECT name, pct, goal FROM shares ORDER BY rowid').all() as { name: string; pct: number; goal: number | null }[];
+	const total = limits.reduce((n, l) => n + l.amount, 0);
+	/* What a month is expected to cost: the limits, and a twelfth of each yearly bill. */
+	const need = total + Math.round(yearly.reduce((n, y) => n + y.amount, 0) / 12);
+	/* A goal below 0 counts months of that, so it follows the limits. There is none until a limit or a bill is set. */
+	const shares = (db.prepare('SELECT name, pct, goal FROM shares ORDER BY rowid').all() as { name: string; pct: number; goal: number | null }[])
+		.map((s) => (s.goal !== null && s.goal < 0 ? { ...s, goal: -s.goal * need || null, times: -s.goal } : { ...s, times: 0 }));
 	/* The newest statement comes first, and in the same month a typed value (its account starts with !). */
 	const statements = db.prepare('SELECT account, name, month, balance FROM statements ORDER BY month DESC, account').all() as { account: string; name: string; month: string; balance: number }[];
 	const accounts = Object.values(Object.groupBy(statements, (s) => s.account)).map(([last, ...past] = []) => ({ ...last, past }));
@@ -37,7 +42,6 @@ export async function budget() {
 		.sort((a, b) => Number(!!a.kind) - Number(!!b.kind) || Math.abs(b.cents) - Math.abs(a.cents));
 	const order = ['main', 'spending', ...shares.map((s) => s.name)];
 	const place = (name: string) => order.indexOf(name) + 1 || Infinity;
-	const total = limits.reduce((n, l) => n + l.amount, 0);
 	const bills = yearly.map(({ since, ...y }) => {
 		if (!month || since === null) return { ...y, saved: 0, add: 0 };
 		const paid = rows.filter((r) => r.kind === y.name && r.cents < 0).map((r) => index(r.month));
@@ -56,6 +60,7 @@ export async function budget() {
 		shops,
 		limits: limits.map((l) => ({ ...l, done: month ? spent(l.name, [month]) : 0, usual: usual ? Math.round(spent(l.name, last3) / 3) : null })),
 		bills,
+		need,
 		shares,
 		accounts: accounts.toSorted((a, b) => (place(a.name) === place(b.name) ? 0 : place(a.name) - place(b.name))).map(({ account, past, ...a }) => ({
 			...a,
@@ -94,7 +99,7 @@ function upload(files: { name: string; text: string }[]) {
 
 function type(text: string) {
 	const line = parse(text);
-	if (!line) throw new Error('try limit food 300, bill insurance 600 june, share project 40, goal emergency 5000 or value investments 1250');
+	if (!line) throw new Error('try limit food 300, bill insurance 600 june, share project 40, goal emergency 5000 (or 6x a month) or value investments 1250');
 	const { op, name, amount } = line;
 	if (op === 'limit' || op === 'bill') {
 		const other = db.prepare(`SELECT 1 FROM ${op === 'limit' ? 'bills' : 'limits'} WHERE name = ?`).get(name);

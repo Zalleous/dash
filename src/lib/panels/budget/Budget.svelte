@@ -15,12 +15,17 @@
 	const limits = $derived(b?.limits ?? []);
 	const bills = $derived(b?.bills ?? []);
 	const add = $derived(bills.reduce((n, y) => n + y.add, 0));
+	const yearly = $derived((b?.need ?? 0) - limits.reduce((n, l) => n + l.amount, 0));
 	type Account = NonNullable<typeof b>['accounts'][number];
 	const flow = (a: Account) => {
 		if (a.month !== b?.month) return `from ${name(a.month)}`;
 		if (!a.typed) return `in $${Math.round(sum(a.rows.filter((r) => r.cents > 0)) / 100)}, out $${Math.round(-sum(a.rows.filter((r) => r.cents < 0)) / 100)}`;
 		const change = a.balance - (a.past[0]?.balance ?? a.balance);
 		return a.past.length ? `${change < 0 ? '' : '+'}${exact(change)} since ${name(a.past[0].month)}` : '';
+	};
+	const months = (name: string) => {
+		const times = b?.shares.find((s) => s.name === name)?.times;
+		return times ? ` (${times}x)` : '';
 	};
 	const unsorted = $derived(b?.shops.filter((s) => !s.kind) ?? []);
 	const kinds = $derived(['income', 'move', ...limits.map((l) => l.name), ...bills.map((y) => y.name)]);
@@ -96,6 +101,15 @@
 					<div class="hint">due in {monthFormat.format(new Date(2000, y.due)).toLowerCase()}{#if y.saved === y.amount}, not paid yet{:else if b.month}, +{exact(y.add)} for {name(b.month, 1)}{/if}</div>
 				{/each}
 
+				{#if b.need}
+					<div class="label">estimated spending</div>
+					<div class="row" title="The limits together, and a twelfth of each yearly bill">
+						<span class="name">a month</span>
+						<span class="hint">{bills.length ? `${usd(b.need - yearly)} + ${exact(yearly)} bills` : 'all limits'}</span>
+						<span>{exact(b.need)}</span>
+					</div>
+				{/if}
+
 				{#if b.month}
 					<div class="label">move for {name(b.month, 1)}</div>
 					{#if b.plan}
@@ -107,9 +121,10 @@
 						{#each b.plan.parts as p (p.name)}
 							<div class="row">
 								<span class="name">{p.name}</span>
-								{#if p.goal}<span title="{exact(p.balance)} of {exact(p.goal)}"><Gauge value={share(p.balance, p.goal)} /></span>{:else}<span class="hint">{p.pct}%</span>{/if}
+								{#if p.goal}<Gauge value={share(p.balance, p.goal)} />{:else}<span class="hint">{p.pct}%</span>{/if}
 								<span>{exact(p.cents)}</span>
 							</div>
+							{#if p.goal}<div class="hint">holds {usd(p.balance)} of {usd(p.goal)}{months(p.name)}</div>{/if}
 						{/each}
 						<div class="row">
 							<span class="name">main</span>
@@ -135,14 +150,14 @@
 					{/each}
 				{:else}
 					{#each b.shares as s (s.name)}
-						<div class="row"><span class="name">{s.name}</span><span class="hint">{s.goal ? `until ${usd(s.goal)}` : ''}</span><span>{s.pct}%</span></div>
+						<div class="row"><span class="name">{s.name}</span><span class="hint">{s.goal ? `until ${usd(s.goal)}${months(s.name)}` : ''}</span><span>{s.pct}%</span></div>
 					{/each}
 				{/if}
 			</div>
 
 			<form onsubmit={(e) => (e.preventDefault(), type())}>
 				<span aria-hidden="true">+</span>
-				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a bill, a share, a goal or a value" title="limit food 300, bill insurance 600 june (once a year), share project 40 (percent), goal emergency 5000, value investments 1250 (what it is worth now). 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
+				<input bind:value={text} placeholder={!limits.length ? 'limit food 300' : !b.shares.length ? 'share project 40' : 'goal emergency 5000'} aria-label="Set a limit, a bill, a share, a goal or a value" title="limit food 300, bill insurance 600 june (once a year), share project 40 (percent), goal emergency 5000 or 6x (months of spending), value investments 1250 (what it is worth now). 0 removes it." maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="done" />
 				<button type="button" onclick={() => picker?.click()} title="Wealthsimple monthly statements, as CSV. You can also drop them on this panel.">upload</button>
 				<input bind:this={picker} type="file" accept=".csv" multiple hidden onchange={(e) => upload(e.currentTarget.files)} />
 			</form>

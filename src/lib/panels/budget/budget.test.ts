@@ -12,11 +12,12 @@ test('a typed line', () => {
 	expect(parse('Limit Food 12,5')).toEqual({ op: 'limit', name: 'food', amount: 1250 });
 	expect(parse('share project 40%')).toEqual({ op: 'share', name: 'project', amount: 40 });
 	expect(parse('goal emergency 0')).toEqual({ op: 'goal', name: 'emergency', amount: 0 });
+	expect(parse('goal emergency 6X')).toEqual({ op: 'goal', name: 'emergency', amount: -6 });
 	expect(parse('bill insurance 600 june')).toEqual({ op: 'bill', name: 'insurance', amount: 60000, due: 5 });
 	expect(parse('bill insurance 600 Sept')).toMatchObject({ due: 8 });
 	expect(parse('value investments 1250.5')).toEqual({ op: 'value', name: 'investments', amount: 125050 });
 	expect(parse('bill insurance 0')).toMatchObject({ op: 'bill', amount: 0 });
-	for (const bad of ['', 'bill insurance 600', 'bill insurance 600 ju', 'bill insurance 600 juin', 'bill insurance 0 x', 'limit food 200 june', '12.50 food', 'limit food', 'limit food -5', 'limit food 1.234', 'limit food 200 more', 'share project 101', 'share project 12.5']) expect(parse(bad), bad).toBeNull();
+	for (const bad of ['', 'bill insurance 600', 'bill insurance 600 ju', 'bill insurance 600 juin', 'bill insurance 0 x', 'limit food 200 june', '12.50 food', 'limit food', 'limit food -5', 'limit food 1.234', 'limit food 200 more', 'goal emergency 0x', 'goal emergency -6', 'limit food 6x', 'share project 101', 'share project 12.5']) expect(parse(bad), bad).toBeNull();
 });
 
 test('a shop is known again under another number', () => {
@@ -154,4 +155,17 @@ test('a typed value for an account without statements', async () => {
 	expect([project(b), b.months.length]).toEqual([25000, months + 1]);
 	await expect(type('value spending 5')).rejects.toThrow('read from its statement');
 	expect(of(await type('value investments 0'), 'investments')).toEqual([]);
+});
+
+/* Goes on from the values: food is the only limit, at $500. */
+test('a goal in months of spending', async () => {
+	const type = (text: string) => budgetAction({ text });
+	const of = (b: Awaited<ReturnType<typeof type>>) => [b.need, b.shares.find((s) => s.name === 'emergency')!.goal];
+	expect(of(await type('goal emergency 6x'))).toEqual([50000, 300000]);
+	expect(of(await type('bill plate 240 may'))).toEqual([52000, 312000]);
+	expect(of(await type('limit food 100'))).toEqual([12000, 72000]);
+	await type('bill plate 0');
+	/* Nothing to count months of: no goal, instead of one that is already reached. */
+	expect(of(await type('limit food 0'))).toEqual([0, null]);
+	expect(of(await type('goal emergency 5000'))).toEqual([0, 500000]);
 });
