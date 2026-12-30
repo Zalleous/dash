@@ -4,18 +4,18 @@ import { isoDay } from '#lib/time.ts';
 
 /* VAULT_REPO is the vault's Gitea repo (owner/name); the folders are paths in it. */
 const BOARDS = process.env.VAULT_BOARDS || 'boards';
-const PROJECTS = process.env.VAULT_PROJECTS || 'wiki/projects';
+export const PROJECTS = process.env.VAULT_PROJECTS || 'wiki/projects';
 const DAILY = process.env.VAULT_DAILY || 'wiki/daily';
 
 const contents = (path: string) => `/api/v1/repos/${env('VAULT_REPO')[0]}/contents/${encodeURI(path)}`;
 
-async function read(path: string) {
+export async function read(path: string) {
 	const f = await giteaApi(contents(path), {}, { allow404: true });
 	if (!f) return null;
 	return { text: Buffer.from(f.content, 'base64').toString('utf8'), sha: f.sha as string };
 }
 
-async function edit(path: string, message: string, change: (text: string | null) => string) {
+export async function edit(path: string, message: string, change: (text: string | null) => string) {
 	for (let attempt = 0; ; attempt++) {
 		const f = await read(path);
 		const content = Buffer.from(change(f?.text ?? null), 'utf8').toString('base64');
@@ -54,12 +54,13 @@ export const todos = () =>
 		};
 	});
 
-export const projects = () =>
-	cached('vault:projects', 600_000, async () => {
-		const dir: { name: string; type: string }[] = await giteaApi(contents(PROJECTS));
-		/* The vault marks archived projects with an _archived_ name prefix. */
-		return dir.filter((f) => f.type === 'file' && f.name.endsWith('.md') && !f.name.startsWith('_archived_')).map((f) => f.name.slice(0, -3));
-	});
+/* The project notes, each with the version (sha) of its text. The vault marks archived ones with an _archived_ name prefix. */
+export async function notes() {
+	const dir: { name: string; type: string; sha: string }[] = await giteaApi(contents(PROJECTS));
+	return dir.filter((f) => f.type === 'file' && f.name.endsWith('.md') && !f.name.startsWith('_archived_')).map((f) => ({ name: f.name.slice(0, -3), sha: f.sha }));
+}
+
+export const projects = () => cached('vault:projects', 600_000, async () => (await notes()).map((n) => n.name));
 
 const BOARD = /^[\w -]{1,40}$/;
 const PRIORITY = ['', '🔴', '🟡', '🟢'];

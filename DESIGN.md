@@ -218,6 +218,16 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
 - Shops to sort come last. A click opens one: its days and a row of buttons, one per kind. The sorted ones fold away
   under `+n sorted`.
 
+### The costs panel (src/lib/panels/costs/)
+
+- Out of `glance`: edit mode adds it. The items live in the project notes (README.md, Costs); the panel only moves
+  their state. It polls every minute and reads only the notes that changed.
+- A project is two lines: name, gauge and count of items received, then the stage it is at with its cost and the
+  total. A click opens its items, one project at a time; the first one starts open.
+- Marks: empty is to buy, hatched is ordered, filled is received. A received row is muted. The mark is light blue while
+  its click is being saved.
+- Nothing here is red but an error: an item to buy is not trouble.
+
 ## The board (src/lib/Board.svelte, src/lib/server/sources/presets.ts)
 
 ### Presets

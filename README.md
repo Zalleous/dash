@@ -27,13 +27,14 @@ The screenshots use made-up data. On a phone the tiles stack: [phone screenshot]
 | omnivox | The next class, work due soon, unread MIO and each course's grade, from the saved reads of an Omnivox reader that serves `/api/dash` | `OMNIVOX_URL`, `OMNIVOX_TOKEN` |
 | speedtest | The internet line from the server, tested every 6 hours: the last result and a week of down and up, with a button for a test now. A second button tests the device you are on, against dash. | Nothing (speed.cloudflare.com, no key). A test moves up to 120 MB, about 15 GB a month in all. |
 | budget | The month from your bank: upload Wealthsimple's activity export (CSV) and it shows what each limit took and how much to move to each account for the next month. See [Budget](#budget). | Nothing |
+| costs | What each project costs: its progress, the cost of the stage it is at and the total, then each item with its price and link. A click moves an item from to buy to ordered to received. See [Costs](#costs). | Gitea and vault keys |
 | agents | The Claude Code chats at work and the agents under each one: working, quiet or needing you, and on what | `CREW_URL`, `CREW_TOKEN` |
 | run | A milestone run: each milestone's progress, the tasks of the active ones, what the others wait for | `CREW_URL`, `CREW_TOKEN` |
 | usage | Cost and time per milestone, the run's total, and until when a usage limit pauses it | `CREW_URL`, `CREW_TOKEN` |
 
 A panel whose keys are missing shows `n/c`, and its tooltip names the keys. Everything else keeps working.
 
-The `glance` preset shows every panel except focus, dev, uptime, speedtest, budget, agents, run and usage. Edit mode adds them. [DESIGN.md](DESIGN.md)
+The `glance` preset shows every panel except focus, dev, uptime, speedtest, budget, costs, agents, run and usage. Edit mode adds them. [DESIGN.md](DESIGN.md)
 describes the board, the presets and how the page looks and moves.
 
 The alerts panel lists what needs you: a link or a Proxmox guest down, a VPN leak or a bad VPN status,
@@ -110,7 +111,7 @@ The other adapter-node variables work as well, such as `BODY_SIZE_LIMIT`, `SOCKE
 - A deadline whose title matches a done todo card is hidden. A matching open card gives it a priority and a tick box.
 - A feed that fails is left out. The now and next panel says how many failed; the agenda and deadlines panels do not.
 
-### Gitea and the vault: todo, deadlines, focus, dev, Ctrl+K
+### Gitea and the vault: todo, deadlines, focus, costs, dev, Ctrl+K
 
 | Key | Default | What it does |
 | --- | --- | --- |
@@ -118,7 +119,7 @@ The other adapter-node variables work as well, such as `BODY_SIZE_LIMIT`, `SOCKE
 | `GITEA_TOKEN` | None | A Gitea access token. It reads your repositories and writes to `VAULT_REPO`. |
 | `VAULT_REPO` | None | The vault's repo, as `owner/name` |
 | `VAULT_BOARDS` | `boards` | The folder of kanban boards in the vault |
-| `VAULT_PROJECTS` | `wiki/projects` | The folder of project notes, the focus timer's project list |
+| `VAULT_PROJECTS` | `wiki/projects` | The folder of project notes: the focus timer's project list, and the costs panel's lists |
 | `VAULT_DAILY` | `wiki/daily` | The folder of daily notes, named `YYYY-MM-DD.md` |
 | `GOAL_PROJECT` | None | The project with a weekly goal in the focus panel. No goal without it. |
 | `GOAL_HOURS` | `10` | The weekly goal, in hours |
@@ -263,6 +264,28 @@ section whose heading starts `## ` and contains "Work Log". dash does not create
 
 Each `.md` file in `VAULT_PROJECTS` is a project for the focus timer. Files whose names start with `_archived_` are
 left out.
+
+### Costs
+
+A project note with items under a `## Costs` heading shows in the costs panel. `### ` headings in it are stages; they
+are optional.
+
+```md
+## Costs
+
+### Frame
+- [x] 4x [Post](https://example.com/post) · $22.50
+- [/] [Screws, M6](https://example.com/screws) · $11.90
+
+### Paint
+- [ ] Brush · $6
+```
+
+- The box is the item's state: `[ ]` to buy, `[/]` ordered, `[x]` received. A click in the panel moves it one step, and
+  from received back to buy. The commit message is `dash: costs of <project>`.
+- `4x` is how many, 1 without it. The price is for one, as written: dash adds no tax.
+- The link is optional. An item with no price, or one dash cannot read, shows `?`, and the totals it is in get a `+`.
+- The stage on the project's line is the first one with an item not received yet.
 
 ### Budget
 
