@@ -121,6 +121,8 @@ Ruled cells, like the title block of a drawing: drawing `Supra MA70 / 1986.5`; v
 - The detail number counts the shown, non-bare tiles from `01`, column by column (by x, then y).
 - A fact is a label and a value. A number counts up from 0 when it first shows, then rolls to new values
   (`src/lib/Roll.svelte`). An unknown value shows `–`.
+- A view can pass `strip`, its own row of ruled cells under the header strip (budget's tabs). It is a container named
+  `strip`, and it stays in place while the body scrolls.
 - The body is a size container named `tile` and scrolls.
 - A render error in the body shows its message in `.err` and a `retry` button (a `svelte:boundary`).
 
@@ -201,22 +203,26 @@ The weather panel shows its own error line, `weather: <error>`, and has no `n/c`
   failed one. Down and up are two charts, each on its own scale from 0, never one chart with two scales. A slot with
   several tests shows the lowest. Hover a column for its time and value.
 - The device test is the link from this browser to dash. Its result is not kept.
-- budget shows the last month that was uploaded, so far. First a gauge per limit, with what is left. Over a limit, the row is
-  red with `✱` and says by how much. When the average of the three sorted months before is more than a quarter off a limit, a muted
-  line says so.
-- Then a gauge per yearly bill: what Spending holds for it, of how much. A muted line says when it is due and what the
-  next month adds, or that it is not paid yet.
-- Then what a month is expected to cost: the limits together and a twelfth of each yearly bill.
-- Then the transfers out of Main, one row per account, to the cent, with the day of the last row they come from. An account with a goal has a gauge of its
-  balance and a muted line with both amounts, the others their percent. A muted line says what Spending still
-  misses when Main does not reach. Once a bill is due, they wait until everything is sorted. They also wait while an account comes out below $0: the
-  export has no balances, so what it held before is typed once.
-- Then what each account holds on that day, with what came in and went out. A click opens its rows and the
-  balances of the months before. A typed value shows its change instead: it has no rows.
-- A typed line sets a limit, a bill, a share, a goal or a value. The export comes in by the `upload` button or a drop on
-  the panel.
-- Shops to sort come last. A click opens one: its days and a row of buttons, one per kind. The sorted ones fold away
-  under `+n sorted`.
+- budget shows the last month that was uploaded, so far, on three faces. A strip of tabs under the header picks one and
+  carries its number: `spend` what is left, `move` what to transfer, `held` what the accounts hold together. From $10000 a
+  tab counts in thousands. In a narrow tile only the tab on show keeps its number.
+- While shops wait to be sorted, `move` is `sort` with their count, and it is the face that opens first.
+- The filled part of a gauge is always money there is, and the amount beside it is that same money.
+- spend: a title row with what is left of all limits, then a gauge per limit. Over a limit, the gauge is empty and the row
+  has `✱` and a red `over`. When the average of the three sorted months before is more than a quarter off a limit, a muted line says so.
+- Under them, a title row and a gauge per yearly bill: what Spending holds for it, of how much, and the month it is due.
+  The tooltip has what the next month adds. A muted line says when it is due and not paid yet. The last row is what a month
+  is expected to cost: the limits together and a twelfth of each yearly bill.
+- move: the transfers out of Main as a tree, to the cent, with the day of the last row they come from and why each account
+  gets its amount: a percent of the rest, or `to reach` its goal. A muted line says what Spending still misses when Main
+  does not reach. The transfers wait until everything is sorted, and while an account comes out below $0: the export has
+  no balances, so what it held before is typed once.
+- sort: a click opens a shop: its days and a row of buttons, one per kind. The sorted ones fold away under `+n sorted`.
+- held: what each account holds on that day, with its goal, or what came in and went out. A click opens its rows and the
+  balances of the months before. A typed value shows its change instead: it has no rows. The months before fold away under
+  `+n before`.
+- `+` shows the input: a typed line sets a limit, a bill, a share, a goal or a value. The export comes in by the `upload`
+  button or a drop on the panel.
 
 ### The costs panel (src/lib/panels/costs/)
 

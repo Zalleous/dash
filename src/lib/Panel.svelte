@@ -39,8 +39,8 @@
 	import { META } from '#lib/panels/index.ts';
 
 	type Fact = [label: string, value: string | number | null | undefined];
-	type Props = { id: string; facts?: Fact[]; attention?: boolean; children: Snippet };
-	let { id, facts = [], attention = false, children }: Props = $props();
+	type Props = { id: string; facts?: Fact[]; attention?: boolean; strip?: Snippet; children: Snippet };
+	let { id, facts = [], attention = false, strip, children }: Props = $props();
 	const b = board();
 	const p = $derived(b.panel(id));
 	const meta = $derived(META[p.kind]);
@@ -101,6 +101,8 @@
 			{/if}
 			{#if edit}{@render tools()}{/if}
 		</header>
+		<!-- A view's own row of ruled cells under the title strip. It stays in place while the body scrolls. -->
+		{#if strip}<div class="strip">{@render strip()}</div>{/if}
 	{/if}
 	<!-- A view that throws breaks only its own tile, not the whole page. Content taller than the tile scrolls. -->
 	<div class="body">
@@ -198,13 +200,20 @@
 	}
 
 	/* The strip hangs from the panel's top rule and spans it; its first and last cells keep the panel's gutter. */
-	header {
+	header,
+	.strip {
 		display: flex;
 		margin: -0.7rem -1rem 0.7rem;
 		border-bottom: 1px solid var(--rule);
 		font-family: var(--font-data);
 		font-size: 0.75rem;
 		line-height: 1.3;
+	}
+
+	/* A container too, so that a view can fit its cells to the width: @container strip (…). */
+	.strip {
+		flex-wrap: wrap;
+		container: strip / inline-size;
 	}
 
 	.n,

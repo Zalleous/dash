@@ -292,7 +292,7 @@ are optional.
 It needs one account named `Main`, where the income arrives, and one named `Spending`. Dash knows an account by its
 nickname in Wealthsimple.
 
-1. Type your rules, in the panel or in Ctrl+K. An amount of 0 removes one.
+1. Type your rules, in the panel (`+`) or in Ctrl+K. An amount of 0 removes one.
    - `limit food 300`: what a category may take in a month.
    - `bill insurance 600 june`: a bill that comes once a year, paid from `Spending`. A part of it is added each
      month and kept there, so that all of it is there in June.
@@ -305,12 +305,12 @@ nickname in Wealthsimple.
 2. On payday, once the pay is in, make one custom activity export on Wealthsimple's website: all your chequing accounts,
    no investment account, from the same first day each time until today. Drop the CSV on the panel. It replaces the days
    it covers, so purchases that were completed late are picked up too.
-3. Sort each new shop once: `income`, `move` (between your own accounts), a limit or a bill. Dash remembers it.
+3. Sort each new shop once, under `sort`: `income`, `move` (between your own accounts), a limit or a bill. Dash remembers it.
 
-The panel then shows the transfers, which split all that Main holds. Spending comes first: it is filled back up to the sum
+`sort` then becomes `move`: the transfers, which split all that Main holds. Spending comes first: it is filled back up to the sum
 of the limits and what is set aside for the bills, or as far as the pay goes. The shares split the rest. It works for any
 pay schedule: a round you skip waits in Main for the next one, and an export made after the transfers has nothing left to
-move. Below them is what each account holds; click one for its rows and the months before. The export has no balances, so Dash adds the rows up. It refuses an export that leaves a gap
+move. `held` is what each account holds; click one for its rows and the months before. `spend` is what is left of each limit. The export has no balances, so Dash adds the rows up. It refuses an export that leaves a gap
 after the days it has, or one of 1000 rows, where Wealthsimple stops.
 
 ## Security
