@@ -5,7 +5,7 @@ import { isoDay } from '#lib/time.ts';
 
 const sum = (rows: { cents: number }[]) => rows.reduce((n, r) => n + r.cents, 0);
 
-/* The last uploaded month, and the transfers for the one after it. Amounts are whole cents. A shop's kind is
+/* The last uploaded month so far, and the transfers to make now. Amounts are whole cents. A shop's kind is
    income, move (between the user's own accounts, so neither spent nor earned) or the name of a limit or a bill. */
 export async function budget() {
 	const limits = db.prepare('SELECT name, amount FROM limits ORDER BY rowid').all() as { name: string; amount: number }[];
@@ -43,7 +43,8 @@ export async function budget() {
 	});
 	const balance = (name: string) => accounts.find((a) => a.name === name)?.balance ?? 0;
 	const spent = (name: string, among: string[]) => -sum(rows.filter((r) => r.kind === name && among.includes(r.month)));
-	const last3 = months.slice(0, 3).map((m) => m.month);
+	/* The last month is still running. */
+	const last3 = months.slice(1, 4).map((m) => m.month);
 	/* What a limit usually takes is only known once its months are sorted. */
 	const usual = last3.length === 3 && !rows.some((r) => !r.kind && last3.includes(r.month));
 
@@ -60,13 +61,12 @@ export async function budget() {
 		return { ...y, saved: now, add: of(index(month) + 1) - now };
 	});
 	const held = bills.reduce((n, y) => n + y.saved, 0);
-	const add = bills.reduce((n, y) => n + y.add, 0);
-	/* Money in that is not sorted yet could be income, and money out a bill that is due: no transfers before that is known. */
-	const due = bills.some((y) => y.saved === y.amount);
-	/* Nor before every balance is known: one below $0 held money before its first row. */
-	const known = !accounts.some((a) => a.short) && !shops.some((s) => !s.kind && (due || s.rows.some((r) => r.cents > 0)));
+	/* A row that is not sorted yet could be the bill that is due, and an account below $0 held money before its first row: no
+	   transfers before both are known. */
+	const known = !accounts.some((a) => a.short) && !(bills.some((y) => y.saved === y.amount) && shops.some((s) => !s.kind));
 	return {
 		month,
+		day: all.at(-1)?.day ?? null,
 		months,
 		shops,
 		limits: limits.map((l) => ({ ...l, done: month ? spent(l.name, [month]) : 0, usual: usual ? Math.round(spent(l.name, last3) / 3) : null })),
@@ -74,27 +74,21 @@ export async function budget() {
 		need,
 		shares,
 		accounts: accounts.toSorted((a, b) => (place(a.name) === place(b.name) ? 0 : place(a.name) - place(b.name))),
-		missing: ['main', 'spending', ...shares.filter((s) => s.goal !== null).map((s) => s.name)].filter((name) => !accounts.some((a) => a.name === name && a.month === month && (a.typed || a.rows.length))),
-		plan: month && known ? split(months[0].in, total + add, balance('spending') - held, shares.map((s) => ({ ...s, balance: balance(s.name) }))) : null
+		missing: ['main', 'spending', ...shares.filter((s) => s.goal !== null).map((s) => s.name)].filter((name) => !accounts.some((a) => a.name === name && (a.typed || all.some((r) => r.account === name && months.slice(0, 2).some((m) => m.month === r.month))))),
+		plan: month && known ? split(balance('main'), total + held, balance('spending'), shares.map((s) => ({ ...s, balance: balance(s.name) }))) : null
 	};
 }
 
 const lastMonth = () => (db.prepare('SELECT MAX(month) AS month FROM transactions').get() as { month: string | null }).month;
-/* The month the next transfers are for. */
-const upcoming = () => {
-	const month = lastMonth();
-	return month ? index(month) + 1 : null;
-};
+/* The month a new bill is saved for from. */
+const since = () => index(isoDay().slice(0, 7));
 
 /* An export replaces every day from its first row to its last, in all accounts, so the same one twice counts once. */
 function upload(csv: string) {
-	const { rows: read, left } = activities(csv);
-	/* Made on the 1st, it holds the first rows of a month that has just begun: that one counts from the 15th. */
-	const today = isoDay();
-	const rows = read.filter((r) => Number(today.slice(8)) >= 15 || !r.day.startsWith(today.slice(0, 7)));
+	const { rows, left } = activities(csv);
 	const days = rows.map((r) => r.day).sort();
 	const [first, last] = [days[0], days.at(-1)!];
-	if (!first) throw new Error('no completed row to count in there');
+	if (!first) throw new Error('no completed row in there');
 	const has = db.prepare('SELECT MIN(day) AS first, MAX(day) AS last FROM transactions').get() as { first: string | null; last: string };
 	/* The balances are sums, so a day in between that nobody uploaded would make them wrong. */
 	if (has.first && (first > has.last || last < has.first)) throw new Error(`this has ${first} to ${last} and dash has ${has.first} to ${has.last}: export a period that touches it`);
@@ -102,8 +96,8 @@ function upload(csv: string) {
 		db.prepare('DELETE FROM transactions WHERE day BETWEEN ? AND ?').run(first, last);
 		const add = db.prepare('INSERT INTO transactions (account, month, day, text, shop, cents) VALUES (?, ?, ?, ?, ?, ?)');
 		for (const r of rows) add.run(r.account, r.day.slice(0, 7), r.day, r.text, shop(r.text), r.cents);
-		/* A bill typed before the first upload is saved for from the first transfer on. */
-		db.prepare('UPDATE bills SET since = ? WHERE since IS NULL').run(upcoming());
+		/* An older version left this empty until the first upload. */
+		db.prepare('UPDATE bills SET since = ? WHERE since IS NULL').run(since());
 	});
 	return left;
 }
@@ -117,7 +111,7 @@ function type(text: string) {
 		if (name === 'income' || name === 'move' || other) throw new Error(`${name} is taken`);
 	}
 	if (op === 'bill') {
-		if (amount) db.prepare('INSERT INTO bills VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET amount = excluded.amount, due = excluded.due').run(name, amount, line.due!, upcoming());
+		if (amount) db.prepare('INSERT INTO bills VALUES (?, ?, ?, ?) ON CONFLICT (name) DO UPDATE SET amount = excluded.amount, due = excluded.due').run(name, amount, line.due!, since());
 		else db.prepare('DELETE FROM bills WHERE name = ?').run(name);
 	} else if (op === 'limit') {
 		if (amount) db.prepare('INSERT INTO limits VALUES (?, ?) ON CONFLICT (name) DO UPDATE SET amount = excluded.amount').run(name, amount);

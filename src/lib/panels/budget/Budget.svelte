@@ -14,7 +14,7 @@
 	const b = $derived(data.data);
 	const limits = $derived(b?.limits ?? []);
 	const bills = $derived(b?.bills ?? []);
-	const add = $derived(bills.reduce((n, y) => n + y.add, 0));
+	const held = $derived(bills.reduce((n, y) => n + y.saved, 0));
 	const yearly = $derived((b?.need ?? 0) - limits.reduce((n, l) => n + l.amount, 0));
 	type Account = NonNullable<typeof b>['accounts'][number];
 	const flow = (a: Account) => {
@@ -38,8 +38,10 @@
 	const share = (done: number, of: number) => Math.min(100, Math.max(0, (100 * done) / of));
 
 	const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short' });
-	/* The name of a YYYY-MM, or of the month n later. */
-	const name = (month: string, n = 0) => monthFormat.format(new Date(Number(month.slice(0, 4)), Number(month.slice(5)) - 1 + n)).toLowerCase();
+	/* The name of a YYYY-MM or a YYYY-MM-DD, or of the month n later. */
+	const name = (month: string, n = 0) => monthFormat.format(new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1 + n)).toLowerCase();
+
+	const day = $derived(b?.day ? `${name(b.day)} ${Number(b.day.slice(8))}` : '');
 
 	let text = $state('');
 	let error = $state('');
@@ -115,11 +117,11 @@
 				{/if}
 
 				{#if b.month}
-					<div class="label">move for {name(b.month, 1)}</div>
+					<div class="label" title="What Main holds, split. Once moved, the next upload takes it into account.">move from main, as of {day}</div>
 					{#if b.plan}
 						<div class="row">
 							<span class="name">spending</span>
-							<span class="hint" title="The limits together{add ? ' and the bills' : ''}, minus what is left in the account{bills.length ? ' besides the money set aside' : ''}">{usd(b.plan.limits - add)}{add ? ` + ${exact(add)}` : ''} {b.plan.left < 0 ? `+ ${exact(-b.plan.left)} over` : `- ${exact(b.plan.left)} left`}</span>
+							<span class="hint" title="The limits together{held ? ' and the money set aside for bills' : ''}, minus what the account holds">{usd(b.plan.limits - held)}{held ? ` + ${exact(held)}` : ''} {b.plan.left < 0 ? `+ ${exact(-b.plan.left)} over` : `- ${exact(b.plan.left)} left`}</span>
 							<span>{exact(b.plan.spending)}</span>
 						</div>
 						{#each b.plan.parts as p (p.name)}
@@ -132,17 +134,18 @@
 						{/each}
 						<div class="row">
 							<span class="name">main</span>
-							<span class="hint">{b.plan.stays < 0 ? 'income is short by' : 'keeps'}</span>
-							<span>{exact(Math.abs(b.plan.stays))}</span>
+							<span class="hint">keeps</span>
+							<span>{exact(b.plan.stays)}</span>
 						</div>
+						{#if b.plan.short}<div class="hint">spending still misses {exact(b.plan.short)}, the next pay adds it</div>{/if}
 					{:else if short.length}
 						<div class="hint">{short.join(' and ')} held money before this export: type value {short[0]} and its balance in the app</div>
 					{:else}
-						<div class="hint">{unsorted.some((s) => s.rows.some((r) => r.cents > 0)) ? 'sort the money that came in first' : 'sort the rest first, a bill that is due may be in it'}</div>
+						<div class="hint">sort the rest first, a bill that is due may be in it</div>
 					{/if}
-					{#if b.missing.length}<div class="hint">no {name(b.month)} rows for {b.missing.join(', ')}: in the export?</div>{/if}
+					{#if b.missing.length}<div class="hint">no recent rows for {b.missing.join(', ')}: in the export?</div>{/if}
 
-					<div class="label">held at the end of {name(b.month)}</div>
+					<div class="label">held on {day}</div>
 					{#each b.accounts as a, i (i)}
 						<button class="row account" aria-expanded={look === i} onclick={() => (look = look === i ? -1 : i)}>
 							<span class="name">{a.name}</span>

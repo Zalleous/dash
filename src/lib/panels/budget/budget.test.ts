@@ -4,9 +4,6 @@ import { activities, parse, shop } from '#lib/panels/budget/parse.ts';
 import { index, saved, split } from '#lib/panels/budget/plan.ts';
 import { db } from '#lib/server/db.ts';
 
-/* The uploads look at the date: a month that has just begun waits. */
-vi.useFakeTimers({ toFake: ['Date'], now: new Date(2028, 5, 20) });
-
 beforeEach(() => db.exec('DELETE FROM limits; DELETE FROM bills; DELETE FROM shares; DELETE FROM shops; DELETE FROM balances; DELETE FROM transactions'));
 
 /* Rows as day|account|payee|amount, and a status when it is not Completed. */
@@ -62,11 +59,15 @@ test('the split', () => {
 	/* A full fund passes its share on, and one that misses $100 takes just that. A cent lost to rounding stays in main. */
 	expect(of(200000, 90000, 14000, shares(600000))).toEqual([76000, 0, 70857, 53142, 1]);
 	expect(of(200000, 90000, 14000, shares(490000))).toEqual([76000, 10000, 65142, 48857, 1]);
-	/* All full, no share, a low month, and more left over than the limits. */
+	/* All full, no share, and more left over than the limits. */
 	expect(of(200000, 0, 0, shares(600000).slice(0, 1))).toEqual([0, 0, 200000]);
 	expect(of(200000, 90000, 0, [])).toEqual([90000, 110000]);
-	expect(of(50000, 90000, 0, shares(0))).toEqual([90000, 0, 0, 0, -40000]);
 	expect(of(1000, 100, 500, [])).toEqual([0, 1000]);
+	/* A pay that does not fill spending all goes there, and an empty main moves nothing. */
+	expect(of(50000, 90000, 0, shares(0))).toEqual([50000, 0, 0, 0, 0]);
+	expect(split(50000, 90000, 0, shares(0)).short).toBe(40000);
+	expect(of(0, 90000, 0, shares(0))).toEqual([0, 0, 0, 0, 0]);
+	expect(of(-500, 90000, 0, [])).toEqual([0, -500]);
 });
 
 test('a month from its files to the transfers', async () => {
@@ -74,14 +75,13 @@ test('a month from its files to the transfers', async () => {
 	await expect(type('value investments 5')).rejects.toThrow('upload an export first');
 	const november = ['2026-11-01|Main|Pay|2000', '2026-11-02|Main|To spending|-400', '2026-11-02|Spending|From main|400', '2026-11-05|Spending|METRO #1234|-50', '2026-11-09|Spending|METRO #9876|-60', '2026-11-10|Spending|METRO #1234|10', '2026-11-02|Emergency|From main|900'];
 	let b = await upload(...november);
-	expect(b.plan).toBeNull();
 	/* The fund's rows are not asked: only its balance counts. */
 	expect(b.shops.map((s) => [s.name, s.kind, s.cents])).toEqual([['pay', null, 200000], ['to spending', null, -40000], ['from main', null, 40000], ['metro', null, -10000]]);
 	for (const [shop, kind] of [['pay', 'income'], ['to spending', 'move'], ['from main', 'move'], ['metro', 'food']]) b = await sort(shop, kind);
 	expect(b.limits[0]).toEqual({ name: 'food', amount: 30000, done: 10000, usual: null });
 	expect(b.months).toEqual([{ month: '2026-11', in: 200000, out: 10000 }]);
 	expect(b.missing).toEqual([]);
-	expect([b.plan!.left, b.plan!.spending, b.plan!.parts.map((p) => p.cents), b.plan!.stays]).toEqual([30000, 10000, [10000, 180000], 0]);
+	expect([b.plan!.left, b.plan!.spending, b.plan!.parts.map((p) => p.cents), b.plan!.stays]).toEqual([30000, 10000, [10000, 140000], 0]);
 
 	expect(b.accounts.map((a) => [a.name, a.balance, a.rows.length])).toEqual([['main', 160000, 2], ['spending', 30000, 4], ['emergency', 90000, 1]]);
 	expect(b.accounts[2]).toEqual({ name: 'emergency', month: '2026-11', balance: 90000, typed: false, short: false, past: [], rows: [{ day: '2026-11-02', text: 'From main', cents: 90000 }] });
@@ -93,7 +93,7 @@ test('a month from its files to the transfers', async () => {
 	expect((await type('limit gas 0')).month).toBe('2026-11');
 	const december = ['2026-12-01|Spending|METRO #5|-20', '2026-12-31|Main||0'];
 	b = await upload(...november, ...december, '2026-12-31|Spending|METRO #5|-9|Pending');
-	expect([b.month, b.limits[0].done, b.shops.find((s) => s.name === 'metro')!.kind, b.missing, b.plan!.left, b.left]).toEqual(['2026-12', 2000, 'food', ['emergency'], 28000, 1]);
+	expect([b.month, b.limits[0].done, b.shops.find((s) => s.name === 'metro')!.kind, b.missing, b.plan!.left, b.left]).toEqual(['2026-12', 2000, 'food', [], 28000, 1]);
 	/* What moved nothing still holds what it held. */
 	expect(b.accounts[2]).toMatchObject({ month: '2026-12', balance: 90000, past: [{ month: '2026-11', balance: 90000 }], rows: [] });
 
@@ -101,16 +101,13 @@ test('a month from its files to the transfers', async () => {
 	b = await upload(november[5], ...december, '2026-12-30|Spending|METRO #6|-30');
 	expect([b.limits[0].done, b.plan!.left, b.accounts[0].balance]).toEqual([5000, 25000, 160000]);
 
-	/* On January 1 the first rows of January wait, from the 15th they count. */
-	vi.setSystemTime(new Date(2027, 0, 1, 9));
-	expect(await upload(...november, ...december, '2027-01-01|Main|Pay|2000')).toMatchObject({ month: '2026-12', plan: { income: 0 } });
-	vi.setSystemTime(new Date(2027, 0, 15, 9));
-	expect(await upload(...november, ...december, '2027-01-01|Main|Pay|2000')).toMatchObject({ month: '2027-01', plan: { income: 200000 } });
-	vi.setSystemTime(new Date(2028, 5, 20));
-
-	/* Three sorted months give what a limit usually takes: $100, $20 and nothing. */
-	expect((await sort('interest', 'income')).limits[0].usual).toBe(4000);
-	expect((await upload('2026-10-04|Spending|NEW SHOP|-30', ...november, ...december, '2027-01-01|Main|NEW PAY|1')).limits[0].usual).toBeNull();
+	/* The three months before the one that runs give what a limit usually takes: $100, $50 and nothing. */
+	const months = [...november, ...december, '2026-12-30|Spending|METRO #6|-30', '2027-01-31|Main||0', '2027-02-04|Spending|METRO #5|-90'];
+	await sort('interest', 'income');
+	expect((await upload(...months)).limits[0]).toMatchObject({ done: 9000, usual: 5000 });
+	/* No rows for two months: it may have been left out of the export. */
+	expect((await upload(...months)).missing).toEqual(['emergency']);
+	expect((await upload(...months, '2027-01-09|Spending|NEW SHOP|-1')).limits[0].usual).toBeNull();
 
 	await expect(type('share investments 1')).rejects.toThrow('only 0% is free');
 	await expect(type('goal investments 5')).rejects.toThrow('no share for investments');
@@ -138,26 +135,52 @@ test('a yearly bill is saved for in equal parts', () => {
 	expect(at('2027-01', '2027-01', '2024-06')).toBe(10000);
 });
 
+test('each pay is split once', async () => {
+	for (const line of ['limit food 300', 'share project 75', 'share fun 25']) await type(line);
+	const of = (b: Awaited<ReturnType<typeof type>>) => [b.plan!.spending, b.plan!.short, ...b.plan!.parts.map((p) => p.cents), b.plan!.stays];
+	const moved = (day: string, ...to: [string, number][]) => to.flatMap(([name, n]) => [`${day}|Main|To ${name}|-${n}`, `${day}|${name}|From main|${n}`]);
+	/* The first pay does not fill spending, and the next one does what it missed. */
+	const rows = ['2027-01-07|Main|Pay|200'];
+	expect(of(await upload(...rows))).toEqual([20000, 10000, 0, 0, 0]);
+	rows.push(...moved('2027-01-07', ['Spending', 200]));
+	expect(of(await upload(...rows))).toEqual([0, 10000, 0, 0, 0]);
+	rows.push('2027-01-14|Main|Pay|500');
+	expect(of(await upload(...rows))).toEqual([10000, 0, 30000, 10000, 0]);
+	/* Moved, there is nothing left to move, on the same day or later in the week. */
+	rows.push(...moved('2027-01-14', ['Spending', 100], ['Project', 300], ['Fun', 100]));
+	expect(of(await upload(...rows))).toEqual([0, 0, 0, 0, 0]);
+	rows.push('2027-01-18|Spending|METRO #1|-60');
+	expect(of(await upload(...rows))).toEqual([0, 6000, 0, 0, 0]);
+	/* A skipped week waits in main, over the end of a month too. */
+	rows.push('2027-01-28|Main|Pay|500', '2027-02-04|Main|Pay|500');
+	expect(of(await upload(...rows))).toEqual([6000, 0, 70500, 23500, 0]);
+});
+
 test('a yearly bill kept in spending', async () => {
+	/* A bill is saved for from the month it is typed in. */
+	vi.useFakeTimers({ toFake: ['Date'], now: new Date(2027, 0, 3) });
 	const of = (b: Awaited<ReturnType<typeof type>>) => [b.bills[0].saved, b.bills[0].add, b.plan && [b.plan.left, b.plan.spending]];
-	const until = ['2026-12-01|Spending|From main|280'];
+	const until = ['2026-12-01|Main|Pay|9000', '2026-12-01|Spending|From main|280'];
 	await type('limit food 500');
 	await sort('metro', 'food');
 	await sort('from main', 'move');
 	await upload(...until);
-	expect(of(await type('bill insurance 600 december'))).toEqual([0, 5000, [28000, 27000]]);
-	/* Three months in: $30 over the limits is put back, $40 under them is taken off, just the parts change nothing. */
+	expect(of(await type('bill insurance 600 december'))).toEqual([0, 5000, [28000, 22000]]);
+	vi.useRealTimers();
+	/* Three months in, filled up to $500 and $150: what was spent is put back, over the limits or not. */
 	until.push('2027-03-01|Spending|From main|370');
-	expect(of(await upload(...until, '2027-03-05|Spending|METRO #1|-530'))).toEqual([15000, 5000, [-3000, 58000]]);
-	expect(of(await upload(...until, '2027-03-05|Spending|METRO #1|-460'))).toEqual([15000, 5000, [4000, 51000]]);
+	expect(of(await upload(...until))).toEqual([15000, 5000, [65000, 0]]);
+	expect(of(await upload(...until, '2027-03-05|Spending|METRO #1|-530'))).toEqual([15000, 5000, [12000, 53000]]);
 	until.push('2027-03-05|Spending|METRO #1|-500');
-	expect(of(await upload(...until))).toEqual([15000, 5000, [0, 55000]]);
+	expect(of(await upload(...until))).toEqual([15000, 5000, [15000, 50000]]);
+	/* A new month adds its part. */
+	expect(of(await upload(...until, '2027-04-01|Spending|From main|500'))).toEqual([20000, 5000, [65000, 5000]]);
 	/* Due: it waits for what is not sorted, stays until it is paid, then starts over. */
 	until.push('2027-12-01|Spending|From main|950', '2027-12-05|Spending|METRO #1|-500');
-	expect(of(await upload(...until))).toEqual([60000, 0, [0, 50000]]);
+	expect(of(await upload(...until))).toEqual([60000, 0, [60000, 50000]]);
 	expect(of(await upload(...until, '2027-12-06|Spending|INSURER|-600'))).toEqual([60000, 0, null]);
 	const b = await sort('insurer', 'insurance');
-	expect(of(b)).toEqual([0, 5000, [0, 55000]]);
+	expect(of(b)).toEqual([0, 5000, [0, 50000]]);
 	expect(b.months[0].out).toBe(110000);
 
 	await expect(type('limit insurance 5')).rejects.toThrow('taken');
